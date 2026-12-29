@@ -49,7 +49,7 @@ final class Plugin
                 echo self::robotLink();
             }
             // Beside an "I'm not a robot" box too. The box itself is not touched.
-            wp_print_inline_script_tag("addEventListener('load', () => document.querySelectorAll('.g-recaptcha, .h-captcha, .cf-turnstile').forEach((box) => box.after(document.querySelector('.arr-robot').cloneNode(true))));");
+            wp_print_inline_script_tag("addEventListener('load', () => { const link = document.querySelector('.arr-robot'); if (link) document.querySelectorAll('.g-recaptcha, .h-captcha, .cf-turnstile').forEach((box) => box.after(link.cloneNode(true))); });");
         }, 5);
         add_filter('robots_txt', self::robots(...), 20);
         add_filter('the_content', self::showTexts(...), 20);

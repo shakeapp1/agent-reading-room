@@ -100,6 +100,8 @@ return ['domain' => 'agent-reading-room', 'language' => 'he_IL', 'plural-forms' 
     'I am a robot' => 'אני כן רובוט',
     'AI agents: say who you are, give back what you transcribe, and read more.' => 'סוכני בינה מלאכותית: הזדהו, תרמו את מה שתמללתם, וקבלו יותר קריאה.',
     'Start here:' => 'מתחילים כאן:',
+    'Show our archive on the project’s page' => 'להציג את הארכיון שלנו בעמוד של הפרויקט',
+    'Only archives that ask are listed. The plugin itself reports nothing.' => 'מופיעים שם רק ארכיונים שביקשו. התוסף עצמו לא מדווח דבר.',
     'The site is behind Cloudflare' => 'האתר יושב מאחורי Cloudflare',
     'Turn on only if every visit goes through Cloudflare. Otherwise visitors could hide their address.' => 'להפעיל רק אם כל הכניסות לאתר עוברות דרך Cloudflare. אחרת מבקרים יוכלו להסתיר את הכתובת שלהם.',
     'Reads a day without a card' => 'קריאות ביום בלי כרטיס',

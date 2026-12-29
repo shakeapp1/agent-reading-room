@@ -1,0 +1,28 @@
+name: Show our archive on the project's page
+description: For archives that run a reading room and want others to see it.
+title: "Our archive: "
+body:
+  - type: input
+    id: name
+    attributes:
+      label: Name of the archive
+    validations:
+      required: true
+  - type: input
+    id: room
+    attributes:
+      label: Address of your site or of the reading room
+      placeholder: https://
+    validations:
+      required: true
+  - type: textarea
+    id: about
+    attributes:
+      label: What you hold, in one or two sentences (optional)
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Permission
+      options:
+        - label: I work for this archive, and it agrees to be named and linked on the project's page. We can ask to be taken off at any time.
+          required: true

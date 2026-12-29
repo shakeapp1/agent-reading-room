@@ -136,7 +136,8 @@ final class Admin
         echo '</table>';
         if (!empty($options['open'])) {
             echo '<p>' . esc_html(Plugin::t('Address of the reading room:')) . ' <a href="' . esc_url($settings->apiUrl) . '"><code dir="ltr">' . esc_html($settings->apiUrl) . '</code></a></p>'
-                . '<p class="description">' . esc_html(Plugin::t('If a firewall or bot protection stands in front of the site, let requests to this address pass. The room keeps its own limits.')) . '</p>';
+                . '<p class="description">' . esc_html(Plugin::t('If a firewall or bot protection stands in front of the site, let requests to this address pass. The room keeps its own limits.')) . '</p>'
+                . '<p><a href="https://github.com/shakeapp1/agent-reading-room/issues/new?template=list-our-archive.yml">' . esc_html(Plugin::t('Show our archive on the project’s page')) . '</a> ' . esc_html(Plugin::t('Only archives that ask are listed. The plugin itself reports nothing.')) . '</p>';
         }
         submit_button();
         echo '</form>';

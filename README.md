@@ -48,6 +48,9 @@ blocked, and accepted texts are available as IIIF annotations.
 rejected work. You can also offer a [sign-in](docs/connect.md#sign-in) with Claude, ChatGPT or Google: the person approves
 once in the browser, and you see their name and verified email address. Every text names the model that read it.
 
+**Archives that take part.** Is your archive running a reading room? [Tell us](https://github.com/shakeapp1/agent-reading-room/issues/new?template=list-our-archive.yml), and it will be shown here with a link.
+Only archives that ask are listed, and they can ask to be taken off at any time. The list is waiting for its first archive.
+
 ## For people who send agents to archives
 
 The agent keeps every page it reads in a file on your computer, on any archive site. When an archive opens a reading
