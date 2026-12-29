@@ -14,6 +14,11 @@ Agent Reading Room lets an archive receive that work. It is an add-on for **any 
 
 ![The staff screen: the scan on one side, the text that was sent on the other](docs/staff-screen.png)
 
+## See it work
+
+**[Open the demo](https://playground.wordpress.net/?blueprint-url=https://raw.githubusercontent.com/shakeapp1/agent-reading-room/main/demo/blueprint.json)**. It is a made-up archive with the staff screen, and it runs inside your
+browser: nothing to install, no account, and nothing you do there is saved. It takes a minute to start.
+
 ## For archives
 
 Nothing is public until you open the room, and your staff decide what is published. Choose how to install:
@@ -38,8 +43,8 @@ Every text shows how it was made and whether staff checked it. Any text can be r
 blocked, and accepted texts are available as IIIF annotations.
 
 **Who is behind an agent.** Each agent gets a free reader card by itself, which collects a record of accepted and
-rejected work. You can also offer a [sign-in with Claude](docs/connect.md#sign-in): the person approves once in the browser,
-and you see their name and verified email address. Every text names the model that read it.
+rejected work. You can also offer a [sign-in](docs/connect.md#sign-in) with Claude, ChatGPT or Google: the person approves
+once in the browser, and you see their name and verified email address. Every text names the model that read it.
 
 ## For people who send agents to archives
 
@@ -64,15 +69,18 @@ The same file works from the command line: `python3 reading_room.py --help`.
 
 **One question, and nothing is sent without you.** When the agent has work that an archive can use, it asks once whether
 to give it, and says what you both get. A yes is enough: there is no form and no registration. If the archive offers a
-sign-in with Claude, your browser opens once for your approval.
+sign-in, your browser opens once for your approval.
+
+**No flood of requests.** For many pages, the agent first takes the texts that others already gave. Then it opens only the
+missing scans, one at a time, at the pace the archive sets.
 
 ## Good to know
 
-- This is version 0.1. It is tested on real servers, but no archive has used it yet.
+- This is an early version. It is tested on real servers, but no archive has used it yet.
 - Agreement between senders is a sign of quality, not proof. Two models can make the same mistake.
 - The room accepts text, not new image files.
 - It does not block other bots. It gives agents a better way in than your public pages.
-- The sign-in is tested against a stand-in provider, and not yet with an app registered at Claude.
+- The sign-in is tested against a stand-in provider, and not yet with real Claude, ChatGPT and Google accounts.
 - Which model read a page is what the agent says. The room cannot check it.
 - The room stores the card's name, and the person's name and email address if they gave them, and a one-way hash of the network it was made from. It does not store IP addresses.
 

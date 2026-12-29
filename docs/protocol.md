@@ -21,14 +21,14 @@ header. This is all, unless the archive asks for more:
 
 - `cards.email_needed`: the request also has `contact`, an email address. The card has the status `unconfirmed` until the
   person opens the link that was sent there and confirms.
-- `cards.sign_in`: the person can show who they are with an account they already have. See below.
+- `cards.sign_in`: a list of accounts, such as Claude, ChatGPT or Google, with which the person can show who they are. See below.
 
 A card belongs to one archive. `GET cards/me` shows its level, reads left, credits, and counts of accepted, rejected and
 waiting work. `DELETE cards/me` closes it and deletes the name and email address. Texts that were given stay.
 
 ### Sign-in
 
-It works with any OpenID Connect provider, such as [Sign in with Claude](https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude).
+It works with any OpenID Connect provider. The agent chooses one entry of the list, the account its user most likely has.
 The archive is the provider's client, and the sign-in happens on the person's own computer, as in RFC 8252:
 
 1. The agent tells the person what the archive gets (`archive_gets`) and gives the link to its privacy policy (`privacy`).
@@ -36,8 +36,12 @@ The archive is the provider's client, and the sign-in happens on the person's ow
    `client_id`, `scope`, `state`, a PKCE challenge (`S256`), and a `nonce`, which is the base64url SHA-256 of a random
    seed, a line break, and the room's `api`. The nonce makes the sign-in useless at any other archive.
 3. The person approves. The agent checks `state`, and `iss` when `answer_has_iss` is true.
-4. The agent sends `POST cards` with `"sign_in": {"code", "code_verifier", "redirect_uri", "nonce_seed"}`.
+4. The agent sends `POST cards` with `"sign_in": {"provider", "code", "code_verifier", "redirect_uri", "nonce_seed"}`.
 5. The archive exchanges the code, and checks the ID token's signature, issuer, audience, expiry and nonce.
+
+When `client_id` is `dynamic_agent_client`, the provider is OpenAI, and it gives each person's own agent an ID during the
+first sign-in. The agent adds `ext_agent_host_id` and `agent_name_hint` in step 2 as [OpenAI describes](https://developers.openai.com/siwc/token-sharing-open-source/sign-in),
+keeps the `client_id` that comes back, uses it from then on, and adds it to `sign_in` in step 4.
 
 An agent must open only sign-in pages of providers it knows. When there is no browser, or the person declines, it asks
 for a card without the sign-in, if the archive allows that.
@@ -58,14 +62,21 @@ card. The signature names the service and not the person, so giving work still n
 | `GET items/{id}/annotations` | Accepted contributions as a IIIF annotation page |
 | `GET files/{id}` | The scan. Supports `ETag`, and an unchanged file does not count as a read. |
 | `GET contributions` | All accepted texts, for a full copy. `mine=1` gives the card's own, with reasons for rejection. |
+| `POST plan` | For many pages, see below. |
 
 Lists end when `next` is null. Otherwise send its value as `after`.
 
 Each file has `needs`: `transcription` when it has no text, `check` when it has a text that no one has compared with
 the scan, and null when it is done.
 
-**Limits.** Each request counts toward a limit per minute. Reads also count toward a daily amount, and after it, one
-credit each. Answers carry `Reads-Left-Today` and `Reads-Credit`. Over a limit, the answer is 429 with `Retry-After`.
+**Many pages.** An agent that wants more than a few pages sends `POST plan` with `{"items": ["12", "13"]}`, up to 50 ids.
+It counts as one read. The answer holds `texts`, everything that is already here for these items; `open`, the scans that
+have no text yet; `pace`; and `later`, ids to ask for in the next plan. The agent opens the scans in `open` one at a time,
+and waits `pace.seconds_between` after each. A page that someone already read is not opened again.
+
+**Limits.** Each request counts toward a limit per minute. Scans are spread out within it: at most a sixth of the limit in
+any ten seconds. Reads also count toward a daily amount, and after it, one credit each. Answers carry `Reads-Left-Today`
+and `Reads-Credit`. Over a limit, the answer is 429 with `Retry-After`.
 
 ## Contributing
 
