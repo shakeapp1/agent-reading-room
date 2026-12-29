@@ -58,6 +58,10 @@ final class Desk
     public PdoDb $db;
     public array $mail = [];
 
+    /** @var array<string, string|\Closure> what other services answer, by address */
+    public array $web = [];
+    public array $asked = [];
+
     public function __construct(array $settings = [])
     {
         $this->db = new PdoDb(new \PDO('sqlite::memory:'));
@@ -73,6 +77,10 @@ final class Desk
         $this->room = new Room($this->db, $shelf, $s, function (string $to, string $code): bool {
             $this->mail[$to] = $code;
             return $to !== 'fails@example.org';
+        }, function (string $url, ?array $form = null): ?string {
+            $this->asked[] = $url;
+            $answer = $this->web[$url] ?? null;
+            return $answer instanceof \Closure ? $answer($form) : $answer;
         });
         $this->room->clock = gmmktime(10, 0, 0, 6, 1, 2026);
     }
@@ -90,7 +98,7 @@ final class Desk
 
     public function send(string $card, array ...$entries): array
     {
-        $entries = array_map(static fn (array $e): array => $e + ['item' => '1', 'kind' => 'transcription', 'lang' => 'en', 'method' => 'model', 'license' => 'CC0-1.0', 'text' => 'Born 3 March 1884 Emil Novak'], $entries);
+        $entries = array_map(static fn (array $e): array => $e + ['item' => '1', 'kind' => 'transcription', 'lang' => 'en', 'method' => 'model', 'tool' => 'Test Model 1', 'license' => 'CC0-1.0', 'text' => 'Born 3 March 1884 Emil Novak'], $entries);
         return $this->call('POST', 'contributions', $card, body: ['sharing_approved' => true, 'contributions' => $entries])->body['results'];
     }
 }
@@ -151,10 +159,10 @@ $entry = ['item' => '1', 'kind' => 'transcription', 'method' => 'model', 'licens
 check('a card is needed', $d->call('POST', 'contributions', body: ['sharing_approved' => true, 'contributions' => [$entry]])->status, 401);
 check('approval is needed', $d->call('POST', 'contributions', $a, body: ['contributions' => [$entry]])->status, 422);
 check('approval must be true', $d->call('POST', 'contributions', $a, body: ['sharing_approved' => 'yes', 'contributions' => [$entry]])->status, 422);
-$r = $d->send($a, [], [], ['item' => '99'], ['license' => 'mine'], ['kind' => 'poem'], ['file' => '2-a'], ['text' => ''], ['region' => '1;drop'], ['lang' => '<b>'], ['source_url' => 'javascript:alert(1)', 'kind' => 'note'], ['page' => -1], ['kind' => 'index']);
+$r = $d->send($a, [], [], ['tool' => ''], ['method' => 'ocr', 'tool' => null], ['item' => '99'], ['license' => 'mine'], ['kind' => 'poem'], ['file' => '2-a'], ['text' => ''], ['region' => '1;drop'], ['lang' => '<b>'], ['source_url' => 'javascript:alert(1)', 'kind' => 'note'], ['page' => -1], ['kind' => 'index']);
 check('saved', $r[0]['status'], 'waiting');
 check('the same text again is recognised', $r[1]['already_sent'] ?? false);
-check('bad entries are refused one by one', array_map(static fn (array $x): bool => isset($x['error']), array_slice($r, 2)), array_fill(0, 10, true));
+check('bad entries are refused one by one', array_map(static fn (array $x): bool => isset($x['error']), array_slice($r, 2)), array_fill(0, 12, true));
 check('several files need a choice', isset($d->send($a, ['item' => '3'])[0]['error']));
 check('file found by its address, in any size', [
     Text::sameFile('https://a.example/iiif/p1/full/max/0/default.jpg', 'http://www.a.example/iiif/p1/10,20,30,40/!200,200/0/native.png'),
@@ -162,6 +170,7 @@ check('file found by its address, in any size', [
     $d->send($a, ['item' => '3', 'file' => 'http://a.example/3b.png?size=2'])[0]['status'],
     isset($d->send($a, ['item' => '3', 'file' => 'https://a.example/4.png'])[0]['error']),
 ], [true, false, 'waiting', true]);
+check('a person needs no model', $d->send($a, ['item' => '8', 'method' => 'human', 'tool' => ''])[0]['status'], 'waiting');
 check('found by its page address', $d->send($a, ['item' => null, 'item_url' => 'https://a.example/4'])[0]['status'], 'waiting');
 check('the text the archive has is refused', isset($d->send($a, ['item' => '2', 'text' => 'Bom 3 Mareh 1884  Emil Novah'])[0]['error']));
 check('a correction is welcome', $d->send($a, ['item' => '2'])[0]['status'], 'waiting');
@@ -185,6 +194,7 @@ check('one daily read, then two credits, then the limit', $codes, [200, 200, 200
 $d->room->clock += 86400;
 $item = $d->call('GET', 'items/1', $other)->body;
 check('text is public', $item['contributions'][0]['text'], 'Born 3 March 1884 Emil Novak');
+check('which model read it', $item['contributions'][0]['tool'], 'Test Model 1');
 check('who checked it', $item['contributions'][0]['checked'], 'by staff');
 check('no contact details are shown', array_key_exists('contact', $item['contributions'][0]), false);
 check('accepted text is not accepted again', isset($d->send($other, [])[0]['error']));
@@ -262,6 +272,143 @@ $d->room->block(1, 'dana');
 check('blocked card', $d->call('GET', 'items', $a)->status, 403);
 check('its waiting work is rejected', $d->room->totals()['waiting'], 0);
 
+// --- The person behind the agent signs in
+/** A sign-in service, with one person who approves. */
+function provider(Desk $d, array $claims = [], array $head = [], string $signWith = 'ec', array $about = []): void
+{
+    static $keys;
+    $keys ??= [
+        'ec' => openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']),
+        'rsa' => openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]),
+        'other' => openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']),
+    ];
+    $id = 'https://sign.example';
+    $pad = static fn (string $n): string => str_pad(ltrim($n, "\0"), 32, "\0", STR_PAD_LEFT);
+    $ec = openssl_pkey_get_details($keys['ec'])['ec'];
+    $rsa = openssl_pkey_get_details($keys['rsa'])['rsa'];
+    $d->web = [
+        "$id/.well-known/openid-configuration" => json_encode($about + ['issuer' => $id, 'authorization_endpoint' => "$id/a", 'token_endpoint' => "$id/t", 'jwks_uri' => "$id/k"]),
+        "$id/k" => json_encode(['keys' => [
+            ['kty' => 'EC', 'crv' => 'P-256', 'alg' => 'ES256', 'kid' => 'ec', 'x' => SignIn::base64url($pad($ec['x'])), 'y' => SignIn::base64url($pad($ec['y']))],
+            ['kty' => 'RSA', 'alg' => 'RS256', 'kid' => 'rsa', 'n' => SignIn::base64url($rsa['n']), 'e' => SignIn::base64url($rsa['e'])],
+        ]]),
+        "$id/t" => static function (?array $form) use ($d, $claims, $head, $signWith, $keys, $pad, $id): ?string {
+            if ($form['code'] !== 'good' || $form['client_secret'] !== 'hush') {
+                return null;
+            }
+            $signed = SignIn::base64url(json_encode($head + ['alg' => $signWith === 'rsa' ? 'RS256' : 'ES256', 'kid' => $signWith === 'rsa' ? 'rsa' : 'ec'])) . '.' . SignIn::base64url(json_encode($claims + [
+                'iss' => $id, 'sub' => 'p1', 'aud' => 'room', 'exp' => $d->room->clock + 600, 'nonce' => SignIn::nonce('seed', 'https://a.example/api'), 'name' => 'Dana  Example', 'email' => 'dana@example.org', 'email_verified' => true,
+            ]));
+            openssl_sign($signed, $signature, $keys[$signWith], OPENSSL_ALGO_SHA256);
+            if ($signWith !== 'rsa') {
+                $r = ord($signature[3]);
+                $signature = $pad(substr($signature, 4, $r)) . $pad(substr($signature, 6 + $r));
+            }
+            return json_encode(['id_token' => "$signed." . SignIn::base64url($signature)]);
+        },
+    ];
+}
+$options = ['signInClient' => 'room', 'signInSecret' => 'hush', 'signInIssuer' => 'https://sign.example', 'privacyUrl' => 'https://a.example/privacy'];
+$proof = ['code' => 'good', 'code_verifier' => 'v', 'redirect_uri' => 'http://127.0.0.1:5123/callback', 'nonce_seed' => 'seed'];
+$enter = static fn (Desk $d, array $changed = [], string $ip = '192.0.2.1'): Reply => $d->call('POST', 'cards', body: ['name' => 'Agent', 'contact' => 'false@example.org', 'sign_in' => $changed + $proof], ip: $ip);
+$d = new Desk($options + ['confirmEmail' => true]);
+provider($d);
+$offer = $d->call('GET', '')->body['cards']['sign_in'];
+check('the room offers the sign-in', [$offer['client_id'], $offer['authorization_endpoint'], $offer['privacy'], $offer['optional']], ['room', 'https://sign.example/a', 'https://a.example/privacy', false]);
+check('and keeps its secret', str_contains(json_encode($d->call('GET', '')->body), 'hush'), false);
+check('the provider is asked once a day', count($d->asked), 1);
+$r = $enter($d);
+check('a person who signed in needs no email link', [$r->status, $r->body['status'], $r->body['signed_in_as']], [201, 'active', 'Dana Example']);
+check('staff see who it is, from the provider and not from the agent', array_intersect_key($d->room->cards()[0], ['operator' => 1, 'contact' => 1, 'signed_in' => 1]), ['operator' => 'Dana Example', 'contact' => 'dana@example.org', 'signed_in' => 'Claude']);
+check('visitors do not', str_contains(json_encode($d->call('GET', 'cards/me', $r->body['token'])->body), 'dana@'), false);
+foreach ([
+    'another archive' => [['nonce' => SignIn::nonce('seed', 'https://b.example/api')]], 'no nonce' => [['nonce' => null]], 'another app' => [['aud' => 'else']], 'several apps' => [['aud' => ['room', 'else']]],
+    'another issuer' => [['iss' => 'https://x.example']], 'an old token' => [['exp' => 1]], 'a token for later' => [['nbf' => PHP_INT_MAX]], 'nobody' => [['sub' => '']],
+    'a false key' => [[], [], 'other'], 'no signature' => [[], ['alg' => 'none']], 'a shared secret' => [[], ['alg' => 'HS256']], 'a mixed-up key' => [[], ['alg' => 'RS256']], 'an unknown key' => [[], ['kid' => 'zz']],
+] as $what => $wrong) {
+    $d = new Desk($options);
+    provider($d, ...$wrong);
+    check("sign-in refused: $what", [$enter($d)->status, $d->db->count('SELECT COUNT(*) FROM {cards}')], [422, 0]);
+}
+$d = new Desk($options);
+provider($d, signWith: 'rsa');
+check('RS256', $enter($d)->status, 201);
+$d = new Desk($options);
+provider($d, ['email_verified' => 'yes']);
+$enter($d);
+check('an unverified email is not shown as real', $d->room->cards()[0]['contact'], '');
+check('a wrong code', $enter($d, ['code' => 'bad'])->status, 422);
+check('the answer must return to the person\'s own computer', $enter($d, ['redirect_uri' => 'https://evil.example/callback'])->status, 422);
+foreach ([['issuer' => 'https://x.example'], ['token_endpoint' => 'http://sign.example/t'], ['token_endpoint' => null]] as $about) {
+    $d = new Desk($options);
+    provider($d, about: $about);
+    check('a provider that does not fit is not offered', $d->call('GET', '')->body['cards']['sign_in'], null);
+}
+$d = new Desk(['privacyUrl' => ''] + $options);
+provider($d);
+check('no sign-in without a privacy policy', [$d->call('GET', '')->body['cards']['sign_in'], $enter($d)->status], [null, 422]);
+$d = new Desk($options);
+provider($d);
+[$one, $two] = [$enter($d)->body['token'], $enter($d, ip: '198.51.100.7')->body['token']];
+$text = 'Born 3 March 1884 in Lipova Emil son of Anton Novak merchant and Maria';
+$d->send($one, ['item' => '9']);
+$d->room->accept(1, 'dana');
+$d->send($one, ['text' => $text]);
+check('one person with two cards does not agree with himself', $d->send($two, ['text' => "$text."])[0]['status'], 'waiting');
+check('closing a card', $d->call('DELETE', 'cards/me', $one)->body['status'], 'closed');
+check('deletes the personal details', $d->db->row('SELECT name, operator, contact, person FROM {cards} WHERE id = 1'), ['name' => '', 'operator' => '', 'contact' => '', 'person' => '']);
+check('and the card stops working', $d->call('GET', 'items', $one)->status, 401);
+check('texts that were given stay', count($d->call('GET', 'items/9')->body['contributions']), 1);
+$d->room->block(2, 'dana');
+$d->room->forget(2);
+check('a blocked person does not come back by signing in again', $enter($d)->status, 403);
+
+// --- Services that sign their requests
+if (function_exists('sodium_crypto_sign_verify_detached')) {
+    // The example from draft-ietf-webbotauth-httpsig-protocol-01, appendix E.2.2.
+    $id = 'poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U';
+    $key = ['kty' => 'OKP', 'crv' => 'Ed25519', 'x' => 'JrQLj5P_89iXES9-vFgrIy29clF9CC_oPPsw3c5D0bs'];
+    $headers = [
+        'input' => 'sig2=("@authority" "signature-agent");created=1735689600;keyid="' . $id . '";alg="ed25519";expires=1735693200;nonce="e8N7S2MFd/qrd6T2R3tdfAuuANngKI7LFtKYI/vowzk4lAZYadIX6wW25MwG7DCT9RUKAJ0qVkU0mEeLElW1qg==";tag="web-bot-auth"',
+        'signature' => 'sig2=:jdq0SqOwHdyHr9+r5jw3iYZH6aNGKijYp/EstF4RQTQdi5N5YYKrD+mCT1HA1nZDsi6nJKuHxUi/5Syp3rLWBA==:',
+        'agent' => '"https://signature-agent.test"',
+    ];
+    $request = ['method' => 'GET', 'authority' => 'example.com', 'path' => '/path/to/resource'];
+    $verify = static fn (array $h = [], array $r = [], array $hosts = ['signature-agent.test'], int $now = 1735689700, ?array $keys = null): ?string => Signature::verify($h + $headers, $r + $request, $hosts, static fn (): array => $keys ?? [$key], $now);
+    check('the example of the standard', $verify(), 'signature-agent.test');
+    check('for another site', $verify(r: ['authority' => 'a.example']), null);
+    check('too late', $verify(now: 1735693200), null);
+    check('from an unknown service', $verify(hosts: ['chatgpt.com']), null);
+    check('with another key', $verify(keys: [['x' => str_repeat('A', 43)] + $key]), null);
+    check('with a key that expired', $verify(keys: [$key + ['exp' => 1735689650]]), null);
+    check('for another purpose', $verify(['input' => str_replace('web-bot-auth', 'other', $headers['input'])]), null);
+    check('without its service', $verify(['agent' => '']), null);
+
+    // The newer form, which the room meets as requests.
+    $pair = sodium_crypto_sign_keypair();
+    $public = ['kty' => 'OKP', 'crv' => 'Ed25519', 'kid' => 'k9', 'x' => SignIn::base64url(sodium_crypto_sign_publickey($pair))];
+    $d = new Desk(['visitorPerDay' => 1, 'signedAgents' => ['agent.example']]);
+    $d->web['https://agent.example' . Signature::DIRECTORY] = json_encode(['keys' => [$public]]);
+    $signed = static function (string $path, string $with = '("@method" "@authority" "@path" "signature-agent";key="s")', string $agent = 'https://agent.example') use ($d, $pair): Reply {
+        $now = $d->room->clock += 60;
+        $params = "$with;created=$now;expires=" . ($now + 300) . ';keyid="k9";tag="web-bot-auth"';
+        $lines = ['"@method"' => 'GET', '"@authority"' => 'a.example', '"@path"' => "/api/$path", '"signature-agent";key="s"' => "\"$agent\""];
+        $base = implode('', array_map(static fn (string $k, string $v): string => str_contains($with, $k) ? "$k: $v\n" : '', array_keys($lines), $lines)) . "\"@signature-params\": $params";
+        return $d->room->handle('GET', $path, [], '', ['ip' => '192.0.2.50', 'uri' => "/api/$path?limit=5", 'signature' => [
+            'input' => "s=$params", 'signature' => 's=:' . base64_encode(sodium_crypto_sign_detached($base, sodium_crypto_sign_secretkey($pair))) . ':', 'agent' => "s=\"$agent\"",
+        ]]);
+    };
+    $codes = [$signed('items')->status, $signed('items')->status, $signed('items')->status];
+    check('a signed agent reads as if it had a card', $codes, [200, 200, 200]);
+    check('its keys are fetched once', $d->asked, ['https://agent.example' . Signature::DIRECTORY]);
+    $signed('items', '("signature-agent";key="s")');
+    check('a signature that does not name the site is ignored', $signed('items', '("signature-agent";key="s")')->status, 429);
+    $signed('items', agent: 'https://evil.example');
+    check('an address from a request is never opened', count(array_unique($d->asked)), 1);
+} else {
+    echo "Skipped: signed requests, because this PHP has no sodium.\n";
+}
+
 // --- Files
 $d = new Desk();
 $f = $d->call('GET', 'files/1-a');
@@ -284,13 +431,13 @@ $html = $review->queue(null) . $review->queue(1) . $review->cards() . $review->a
     . Review::confirmPage(static fn (string $s): string => $words[$s] ?? $s, $evil, $evil, null);
 check('nothing an agent sends becomes markup', str_contains($html, '<script'), false);
 check('comparison with the old text is shown', str_contains($html, 'הטקסט שיש לארכיון היום'));
-foreach (glob(dirname(__DIR__) . '/{src/Review,wordpress/*,standalone/StaffPage}.php', GLOB_BRACE) as $source) {
+foreach ([dirname(__DIR__) . '/src/Review.php', dirname(__DIR__) . '/standalone/StaffPage.php', ...glob(dirname(__DIR__) . '/wordpress/*.php')] as $source) {
     preg_match_all('/(?:->e|->t|Plugin::t|self::t|\$e|\$check\(\'\w+\',|\$this->button\([^,]+,[^,]+,)\(?\s*\'((?:[^\'\\\\]|\\\\.)+)\'/', file_get_contents($source), $found);
     foreach ($found[1] as $s) {
         isset($words[stripslashes($s)]) || $missing[$s] = true;
     }
 }
-foreach ((new \ReflectionClassConstant(Admin::class, 'NUMBERS'))->getValue() as $s) {
+foreach ((new \ReflectionClassConstant(Admin::class, 'NUMBERS'))->getValue() + (new \ReflectionClassConstant(Admin::class, 'SIGN_IN'))->getValue() as $s) {
     isset($words[$s]) || $missing[$s] = true;
 }
 // Longer sentences in the dashboard file, wherever they are written.

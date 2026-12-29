@@ -32,7 +32,7 @@ final class Review
             'reject' => $this->room->reject($id, (string) ($post['reason'] ?? ''), $by) ? 'Rejected. The agent can see the reason.' : null,
             'remove' => $this->room->remove($id, $by) ? 'Taken down.' : null,
             'accept_all' => sprintf($this->t('%d contributions accepted.'), $this->room->acceptAll($id, $by)),
-            'trust', 'untrust', 'block', 'unblock' => $this->card((string) $post['do'], $id, $by),
+            'trust', 'untrust', 'block', 'unblock', 'forget' => $this->card((string) $post['do'], $id, $by),
             default => null,
         };
         return $done === null ? $this->t('Nothing changed. Someone may have handled it already.') : $this->t($done);
@@ -45,6 +45,7 @@ final class Review
             'untrust' => $this->room->trust($id, false),
             'block' => $this->room->block($id, $by),
             'unblock' => $this->room->unblock($id),
+            'forget' => $this->room->forget($id),
         };
         return 'Card updated.';
     }
@@ -90,7 +91,7 @@ final class Review
 
         $html = '<article class="arr-entry"><header><h2>' . $title . '</h2><p>' . implode(' · ', $facts) . '</p>'
             . '<p><a href="' . $this->h(($this->link)(['view' => 'queue', 'card' => (int) $card['id']])) . '">'
-            . sprintf($this->e('Card %d'), $card['id']) . '</a>: <bdi>' . $this->h($card['name']) . '</bdi> · '
+            . sprintf($this->e('Card %d'), $card['id']) . '</a>: <bdi>' . $this->h($card['name']) . '</bdi>' . $this->signed($card) . ' · '
             . sprintf($this->e('%1$d accepted, %2$d rejected before'), $card['accepted'], $card['rejected'])
             . ((int) $c['spot_check'] === 1 ? ' · <strong>' . $this->e('spot check') . '</strong>' : '') . '</p></header><div class="arr-sides"><div class="arr-scan">';
         if ($file === null) {
@@ -148,17 +149,28 @@ final class Review
         foreach ($cards as $card) {
             $id = (int) $card['id'];
             $active = $card['status'] !== 'blocked';
-            $label = ['blocked' => 'blocked', 'unconfirmed' => 'email not confirmed'][$card['status']] ?? null;
+            $closed = $card['status'] === 'closed';
+            $label = ['blocked' => 'blocked', 'closed' => 'closed', 'unconfirmed' => 'email not confirmed'][$card['status']] ?? null;
             $trusted = (int) $card['trusted'] === 1;
             $waiting = (int) $card['waiting'];
-            $html .= "<tr><td>$id</td><td><bdi>" . $this->h($card['name']) . '</bdi>' . ($trusted ? ' <strong>(' . $this->e('trusted') . ')</strong>' : '') . ($label === null ? '' : ' <strong>(' . $this->e($label) . ')</strong>')
+            $html .= "<tr><td>$id</td><td><bdi>" . $this->h($card['name']) . '</bdi>' . $this->signed($card) . ($trusted ? ' <strong>(' . $this->e('trusted') . ')</strong>' : '') . ($label === null ? '' : ' <strong>(' . $this->e($label) . ')</strong>')
                 . '</td><td><bdi>' . $this->h(trim($card['operator'] . ' ' . $card['contact'])) . '</bdi></td><td>' . (int) $card['accepted'] . '</td><td>' . (int) $card['rejected'] . '</td><td>'
                 . ($waiting > 0 ? '<a href="' . $this->h(($this->link)(['view' => 'queue', 'card' => $id])) . "\">$waiting</a>" : '0')
                 . '</td><td>' . (int) $card['credits'] . '</td><td class="arr-actions">'
-                . ($active ? $this->button($trusted ? 'untrust' : 'trust', $id, $trusted ? 'Stop trusting' : 'Trust') : '')
-                . $this->button($active ? 'block' : 'unblock', $id, $active ? 'Block' : 'Unblock') . '</td></tr>';
+                . ($active && !$closed ? $this->button($trusted ? 'untrust' : 'trust', $id, $trusted ? 'Stop trusting' : 'Trust') : '')
+                . ($closed ? '' : $this->button($active ? 'block' : 'unblock', $id, $active ? 'Block' : 'Unblock'))
+                . ($card['operator'] . $card['contact'] !== '' ? $this->button('forget', $id, 'Close and delete personal details') : '') . '</td></tr>';
         }
         return $html . '</tbody></table></div>';
+    }
+
+    private function signed(array $card): string
+    {
+        $html = '';
+        foreach (['signed_in' => 'signed in with %s', 'signed_by' => 'signed by %s'] as $field => $how) {
+            $html .= $card[$field] !== '' ? ' (' . sprintf($this->e($how), '<bdi>' . $this->h($card[$field]) . '</bdi>') . ')' : '';
+        }
+        return $html;
     }
 
     /** The page behind the link in the email. It asks for a click, because mail filters open links by themselves. */

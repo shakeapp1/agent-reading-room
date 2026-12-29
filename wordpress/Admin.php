@@ -20,6 +20,14 @@ final class Admin
         'maxWaiting' => 'Contributions one card may have waiting',
     ];
 
+    private const SIGN_IN = [
+        'signInClient' => 'Client ID',
+        'signInSecret' => 'Client secret',
+        'signInName' => 'Name of the provider',
+        'signInIssuer' => 'Address of the provider (issuer)',
+        'privacyUrl' => 'Link to the privacy policy (required for the sign-in)',
+    ];
+
     public function __construct(private readonly string $file)
     {
     }
@@ -108,8 +116,15 @@ final class Admin
         echo '</fieldset></td></tr>';
         echo '<tr><th scope="row"><label for="arr-description">' . esc_html(Plugin::t('About the collection')) . '</label></th><td><textarea id="arr-description" name="description" rows="3" class="large-text" dir="auto">' . esc_textarea($settings->description) . '</textarea></td></tr>';
         echo '<tr><th scope="row"><label for="arr-terms">' . esc_html(Plugin::t('Link to terms of use')) . '</label></th><td><input id="arr-terms" type="url" name="termsUrl" class="regular-text" dir="ltr" value="' . esc_attr($settings->termsUrl) . '"></td></tr>';
-        echo $check('show', 'Show accepted texts on the page of each item', !empty($options['show']) || !isset($options['open']));
-        echo $check('confirmEmail', 'A reader card needs a confirmed email address', $settings->confirmEmail, 'The person who runs the agent opens a link once. Leave this on, so that every card has a person behind it.');
+        echo $check('show', 'Show accepted texts, and a line for agents, on the page of each item', !empty($options['show']) || !isset($options['open']));
+        echo '<tr><th scope="row">' . esc_html(Plugin::t('Sign-in for contributors')) . '</th><td><p>' . esc_html(Plugin::t('Optional. The person behind an agent signs in once with an account they already have, such as Claude, and you see their name and verified email address. Register an app with the provider first, with this return address:'))
+            . ' <code dir="ltr">http://127.0.0.1:*/callback</code></p><p><a href="https://github.com/shakeapp1/agent-reading-room/blob/main/docs/connect.md#sign-in">' . esc_html(Plugin::t('How to set it up')) . '</a></p></td></tr>';
+        foreach (self::SIGN_IN as $name => $label) {
+            $secret = $name === 'signInSecret';
+            echo '<tr><th scope="row"><label for="arr-' . esc_attr($name) . '">' . esc_html(Plugin::t($label)) . '</label></th><td><input id="arr-' . esc_attr($name) . '" type="' . ($secret ? 'password' : 'text') . '" autocomplete="off" name="' . esc_attr($name)
+                . '" class="regular-text" dir="ltr" value="' . esc_attr($secret ? '' : $settings->$name) . '"' . ($secret && $settings->signInSecret !== '' ? ' placeholder="' . esc_attr(Plugin::t('Saved. Leave empty to keep it.')) . '"' : '') . '></td></tr>';
+        }
+        echo $check('confirmEmail', 'A reader card needs a confirmed email address', $settings->confirmEmail, 'Off: an agent gets a card by itself, and its user only approves what is sent. On: the user also opens a link in an email. That stops more spam, and also many people who want to give.');
         echo $check('cloudflare', 'The site is behind Cloudflare', !empty($options['cloudflare']), 'Turn on only if every visit goes through Cloudflare. Otherwise visitors could hide their address.');
         foreach (self::NUMBERS as $name => $label) {
             echo '<tr><th scope="row"><label for="arr-' . esc_attr($name) . '">' . esc_html(Plugin::t($label)) . '</label></th><td><input id="arr-' . esc_attr($name) . '" type="number" min="0" name="' . esc_attr($name) . '" class="small-text" value="' . (int) $settings->$name . '"></td></tr>';
@@ -136,6 +151,14 @@ final class Admin
             'description' => sanitize_textarea_field($in['description'] ?? ''),
             'termsUrl' => esc_url_raw($in['termsUrl'] ?? '', ['http', 'https']),
         ];
+        foreach (array_keys(self::SIGN_IN) as $name) {
+            $options[$name] = str_ends_with($name, 'Url') || $name === 'signInIssuer' ? esc_url_raw(trim((string) ($in[$name] ?? '')), ['https']) : sanitize_text_field($in[$name] ?? '');
+        }
+        if ($options['signInSecret'] === '' && $options['signInClient'] !== '') {
+            $options['signInSecret'] = (string) Plugin::option('signInSecret');
+        }
+        // An empty field goes back to its default.
+        $options = array_filter($options, static fn (mixed $v, string $k): bool => $v !== '' || !in_array($k, ['signInName', 'signInIssuer'], true), ARRAY_FILTER_USE_BOTH);
         foreach (['open', 'show', 'confirmEmail', 'cloudflare', 'erase'] as $name) {
             $options[$name] = !empty($in[$name]);
         }

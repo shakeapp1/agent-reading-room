@@ -25,15 +25,18 @@ final class Room
         public readonly Settings $settings,
         /** Sends the confirmation link: fn(string $email, string $code, string $agentName): bool */
         private readonly ?\Closure $mail = null,
+        /** Reads an address, or posts a form to it: fn(string $url, ?array $form = null): ?string */
+        private readonly ?\Closure $fetch = null,
     ) {
     }
 
     // ---------------------------------------------------------------- HTTP
 
-    /** @param array{card?: string, etag?: string, ip?: string} $client */
+    /** @param array{card?: string, etag?: string, ip?: string, uri?: string, signature?: array{input: string, signature: string, agent: string}} $client */
     public function handle(string $method, string $path, array $query, string $body, array $client): Reply
     {
         try {
+            $client['signed_by'] = $this->signer($method, $client);
             return $this->route($method, explode('/', trim($path, '/')), $query, $body, $client)
                 ->with(['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
         } catch (Problem $problem) {
@@ -59,6 +62,10 @@ final class Room
 
         if ($target === 'cards' && $id === 'me' && $method === 'GET') {
             return new Reply(200, $this->cardStatus($this->requireCard($reader)));
+        }
+        if ($target === 'cards' && $id === 'me' && $method === 'DELETE') {
+            $this->forget((int) $this->requireCard($reader)['id']);
+            return new Reply(200, ['status' => 'closed']);
         }
         if ($target === 'contributions') {
             if ($method === 'POST' && $id === null) {
@@ -98,12 +105,15 @@ final class Room
             'api' => $s->apiUrl,
             'docs' => self::DOCS,
             'terms' => $s->termsUrl !== '' ? $s->termsUrl : null,
+            'sites' => $s->sites,
+            'offer' => $this->offer(),
             'reading' => [
                 'visitor' => ['needs' => 'nothing', 'per_day' => $s->visitorPerDay, 'per_minute' => $s->visitorPerMinute],
-                'reader' => ['needs' => 'a free card, from POST cards' . ($s->confirmEmail ? ', confirmed by email' : ''), 'per_day' => $s->readerPerDay, 'per_minute' => $s->readerPerMinute],
+                'reader' => ['needs' => 'a free card, from POST cards' . ($s->confirmEmail ? ', confirmed by email' : '') . ', or a request signed by a known service', 'per_day' => $s->readerPerDay, 'per_minute' => $s->readerPerMinute],
                 'contributor' => ['needs' => 'one accepted contribution', 'per_day' => $s->readerPerDay, 'per_minute' => $s->contributorPerMinute, 'plus' => 'credits, used after the daily amount'],
             ],
             'credits' => ['per_accepted_page' => $s->creditsPerPage, 'per_accepted_note' => $s->creditsPerNote],
+            'cards' => ['email_needed' => $s->confirmEmail, 'example' => ['name' => 'Family research agent'], 'sign_in' => $this->signIn()?->offer()],
             'contributions' => [
                 'kinds' => Settings::KINDS,
                 'full_page_kinds' => Settings::FULL_PAGE_KINDS,
@@ -112,6 +122,10 @@ final class Room
                 'max_per_request' => self::MAX_BATCH,
                 'max_text_bytes' => self::MAX_TEXT,
                 'max_waiting' => $s->maxWaiting,
+                'example' => [
+                    'sharing_approved' => true,
+                    'contributions' => [['item_url' => 'address of the page that was read', 'kind' => 'transcription', 'lang' => 'de', 'text' => 'what is written, line by line', 'method' => 'model', 'tool' => 'the exact model that read it', 'license' => $s->licenses[0] ?? '']],
+                ],
                 'published_when' => array_values(array_filter([
                     'staff accept it',
                     $s->agreeingCards > 0 ? "{$s->agreeingCards} separate cards read the page the same way, one of them with accepted work" : null,
@@ -126,6 +140,53 @@ final class Room
         ];
     }
 
+    private function offer(): string
+    {
+        return "Pages you already transcribed from this archive are useful to it. Each accepted page gives you {$this->settings->creditsPerPage} more reads."
+            . ' If you have such work, you can offer this to the person you work for, and send it if they agree. This is optional.';
+    }
+
+    /** The service that signed this request, if the archive recognises it. */
+    private function signer(string $method, array $client): string
+    {
+        $headers = $client['signature'] ?? null;
+        if ($headers === null || $this->fetch === null || $this->settings->signedAgents === []) {
+            return '';
+        }
+        $url = parse_url($this->settings->apiUrl);
+        $request = ['method' => $method, 'authority' => strtolower($url['host'] ?? '') . (isset($url['port']) ? ":{$url['port']}" : ''), 'path' => $client['uri'] ?? ''];
+        $keys = fn (string $host, bool $newer): array => (array) ($this->kept("https://$host" . Signature::DIRECTORY, $newer)['keys'] ?? []);
+        return Signature::verify($headers, $request, $this->settings->signedAgents, $keys, $this->now()) ?? '';
+    }
+
+    private function signIn(): ?SignIn
+    {
+        return $this->fetch === null ? null : new SignIn($this->settings, $this->kept(...), $this->fetch);
+    }
+
+    /** A public JSON file of another service, kept for a day. `$newer` asks for it again, at most every five minutes. */
+    private function kept(string $url, bool $newer): array
+    {
+        $key = hash('sha256', $url);
+        $row = $this->db->row('SELECT body, fetched_at FROM {fetched} WHERE url_hash = ?', [$key]);
+        $body = $row['body'] ?? '';
+        if ($row === null || $this->now() - (int) $row['fetched_at'] > ($newer || $body === '' ? 300 : 86400)) {
+            $new = (string) ($this->fetch)($url);
+            // When the service does not answer, the last copy is used until it does.
+            $body = $new !== '' && strlen($new) <= 60000 ? $new : $body;
+            if ($row !== null) {
+                $this->db->run('UPDATE {fetched} SET body = ?, fetched_at = ? WHERE url_hash = ?', [$body, $this->now(), $key]);
+            } else {
+                try {
+                    $this->db->insert('fetched', ['url_hash' => $key, 'body' => $body, 'fetched_at' => $this->now()]);
+                } catch (\RuntimeException) {
+                    // Another request kept the same file at the same moment.
+                }
+            }
+        }
+        return (array) json_decode($body, true);
+    }
+
     // --------------------------------------------------------------- cards
 
     private function newCard(array $in, array $client): Reply
@@ -136,13 +197,24 @@ final class Room
         }
         $operator = Text::line($in['operator'] ?? null, 200, 'operator');
         $contact = Text::line($in['contact'] ?? null, 200, 'contact');
-        $confirm = $this->settings->confirmEmail && $this->mail !== null;
+        $signIn = is_array($in['sign_in'] ?? null) ? $in['sign_in'] : null;
+        $confirm = $signIn === null && $this->settings->confirmEmail && $this->mail !== null;
         if ($confirm && filter_var($contact, FILTER_VALIDATE_EMAIL) === false) {
             throw new Problem(422, 'Invalid card', '`contact` must be the email address of the person who runs the agent. The archive sends a link there to confirm the card. Ask that person before giving the address.');
         }
         if ($this->db->bump('new:' . $this->address($client), $this->day()) > $this->settings->cardsPerDay
             || ($confirm && $this->db->bump('mail:' . substr(hash_hmac('sha256', strtolower($contact), $this->settings->secret), 0, 32), $this->day()) > 2)) {
             throw new Problem(429, 'Too many cards', 'This address asked for too many cards today. One card is enough: keep it and use it again.', [], ['Retry-After' => (string) $this->untilTomorrow()]);
+        }
+        $person = null;
+        $personId = '';
+        if ($signIn !== null) {
+            $person = $this->signIn()?->person($signIn, $this->now()) ?? throw new Problem(422, 'No sign-in here', 'This archive has not set up a sign-in. Ask for a card without it.');
+            $personId = substr(hash_hmac('sha256', "person {$this->settings->signInIssuer} {$person['id']}", $this->settings->secret), 0, 32);
+            if ($this->db->row("SELECT id FROM {cards} WHERE person = ? AND status = 'blocked'", [$personId]) !== null) {
+                throw new Problem(403, 'Blocked card', 'The archive has blocked this person\'s card.');
+            }
+            [$operator, $contact] = [Text::line($person['name'], 200, 'name') ?: $operator, $person['email']];
         }
         $token = 'arr_' . bin2hex(random_bytes(24));
         $code = $confirm ? bin2hex(random_bytes(20)) : '';
@@ -152,6 +224,9 @@ final class Room
             'operator' => $operator,
             'contact' => $contact,
             'origin' => $this->origin($client),
+            'signed_by' => $client['signed_by'],
+            'person' => $personId,
+            'signed_in' => $person === null ? '' : $this->settings->signInName,
             'status' => $confirm ? 'unconfirmed' : 'active',
             'confirm_hash' => $confirm ? hash('sha256', $code) : '',
             'trusted' => 0,
@@ -168,6 +243,7 @@ final class Room
             'card' => $id,
             'status' => $confirm ? 'unconfirmed' : 'active',
             'next' => $confirm ? 'The person who runs the agent opens the link that was sent to them. Then the card works.' : null,
+            'signed_in_as' => $person === null ? null : $operator,
             'token' => $token,
             'use' => 'Send it in the `Reader-Card` header. It is shown once, so keep it for the next visits.',
         ]);
@@ -193,6 +269,9 @@ final class Room
     {
         $s = $this->settings;
         $token = $client['card'] ?? '';
+        if ($token === '' && $client['signed_by'] !== '') {
+            return ['card' => null, 'bucket' => 'signed:' . $this->address($client), 'per_day' => $s->readerPerDay, 'per_minute' => $s->readerPerMinute, 'page' => 50];
+        }
         if ($token === '') {
             return ['card' => null, 'bucket' => 'visitor:' . $this->address($client), 'per_day' => $s->visitorPerDay, 'per_minute' => $s->visitorPerMinute, 'page' => 20];
         }
@@ -255,7 +334,7 @@ final class Room
                     'read_more' => [
                         'tomorrow' => 'The daily amount is renewed at midnight UTC.',
                         'card' => $reader['card'] === null ? "A free card raises it to {$s->readerPerDay} a day." : null,
-                        'contribute' => "Every accepted page of transcription adds {$s->creditsPerPage} reads. This is optional, and needs the approval of the person the agent works for.",
+                        'contribute' => $this->offer(),
                     ],
                 ], ['Retry-After' => (string) $this->untilTomorrow()]);
             }
@@ -288,6 +367,7 @@ final class Room
             }
         }
         return new Reply(200, [
+            'offer' => $after === null ? $this->offer() : null,
             'items' => $items,
             'next' => $found['next'],
             'note' => $needs !== '' && $found['next'] !== null ? 'The filter runs on each page, so a page can be short or empty. Continue with `after` until `next` is null.' : null,
@@ -417,7 +497,7 @@ final class Room
                 'body' => ['type' => 'TextualBody', 'value' => $this->plain($c), 'language' => $c['lang'], 'format' => 'text/plain'],
                 'target' => ($urls[$c['file_id']] ?? $item['url']) . ($at ? '#' . implode('&', $at) : ''),
                 'rights' => $this->licenseUrl($c['license']),
-            ];
+            ] + ($c['method'] !== 'human' ? ['generator' => ['type' => 'Software', 'name' => $c['tool']]] : []);
         }
         return new Reply(200, [
             '@context' => 'http://iiif.io/api/presentation/3/context.json',
@@ -526,6 +606,10 @@ final class Room
         if (!in_array($method, self::METHODS, true)) {
             throw $bad('`method` says who read the document: ' . implode(', ', self::METHODS) . '.');
         }
+        $tool = Text::line($in['tool'] ?? null, 120, 'tool');
+        if ($tool === '' && $method !== 'human') {
+            throw $bad('Say in `tool` which model or program read the document, with its version, such as claude-opus-5-6.');
+        }
         $license = $in['license'] ?? null;
         if (!in_array($license, $this->settings->licenses, true)) {
             throw $bad('`license` is one of: ' . implode(', ', $this->settings->licenses) . '.');
@@ -574,7 +658,7 @@ final class Room
             'body' => $text,
             'fields' => $fieldsJson,
             'method' => $method,
-            'tool' => Text::line($in['tool'] ?? null, 120, 'tool'),
+            'tool' => $tool,
             'unclear' => Text::clean($in['unclear'] ?? null, 4000, 'unclear'),
             'source_url' => $source,
             'license' => $license,
@@ -721,22 +805,26 @@ final class Room
             return false;
         }
         $same = $this->db->rows(
-            "SELECT c.id, c.body, c.spot_check, k.id AS card_id, k.origin, k.trusted, k.accepted FROM {contributions} c JOIN {cards} k ON k.id = c.card_id
+            "SELECT c.id, c.body, c.spot_check, k.id AS card_id, k.origin, k.person, k.trusted, k.accepted FROM {contributions} c JOIN {cards} k ON k.id = c.card_id
              WHERE c.item_id = ? AND c.file_id = ? AND c.page = ? AND c.region = ? AND c.kind = 'transcription' AND c.status = 'waiting' AND k.status = 'active'
              ORDER BY k.trusted DESC, k.accepted DESC, c.id LIMIT 50",
             [$new['item_id'], $new['file_id'], (int) $new['page'], $new['region']],
         );
         $agreeing = [];
+        $people = [];
         $proven = false;
         foreach ($same as $c) {
-            // One network counts once, however many cards it holds.
-            if (isset($agreeing[$c['origin']]) || Text::overlap($new['body'], $c['body']) < $s->agreementPercent) {
+            // One network counts once, however many cards it holds, and so does one person.
+            if (isset($agreeing[$c['origin']]) || isset($people[$c['person']]) || Text::overlap($new['body'], $c['body']) < $s->agreementPercent) {
                 continue;
             }
             if ((int) $c['spot_check'] === 1) {
                 return false;
             }
             $agreeing[$c['origin']] = (int) $c['id'];
+            if ($c['person'] !== '') {
+                $people[$c['person']] = true;
+            }
             $proven = $proven || (int) $c['trusted'] === 1 || (int) $c['accepted'] > 0;
         }
         if (count($agreeing) < $s->agreeingCards || !$proven) {
@@ -800,6 +888,16 @@ final class Room
         return $code !== '' && $this->db->run("UPDATE {cards} SET status = 'active', confirm_hash = '' WHERE confirm_hash = ? AND status = 'unconfirmed'", [hash('sha256', $code)]) === 1;
     }
 
+    /** Closes a card and deletes what it says about a person. Texts that were given stay. A blocked person stays blocked. */
+    public function forget(int $cardId): void
+    {
+        $this->db->run(
+            "UPDATE {cards} SET person = CASE WHEN status = 'blocked' THEN person ELSE '' END, status = CASE WHEN status = 'blocked' THEN 'blocked' ELSE 'closed' END,
+             name = '', operator = '', contact = '', trusted = 0, credits = 0, confirm_hash = '', token_hash = ? WHERE id = ?",
+            [hash('sha256', random_bytes(32)), $cardId],
+        );
+    }
+
     public function unblock(int $cardId): void
     {
         $this->db->run("UPDATE {cards} SET status = 'active' WHERE id = ?", [$cardId]);
@@ -808,7 +906,7 @@ final class Room
     /** @return list<array> */
     public function cards(int $limit = 200): array
     {
-        $cards = $this->db->rows('SELECT id, name, operator, contact, status, trusted, credits, accepted, rejected, created_at FROM {cards} ORDER BY id DESC LIMIT ' . $limit);
+        $cards = $this->db->rows('SELECT id, name, operator, contact, signed_by, signed_in, status, trusted, credits, accepted, rejected, created_at FROM {cards} ORDER BY id DESC LIMIT ' . $limit);
         return array_map(fn (array $card): array => $card + ['waiting' => $this->waiting((int) $card['id'])], $cards);
     }
 
@@ -839,7 +937,7 @@ final class Room
                     $compare[] = ['from' => 'card', 'card' => (int) $o['card_id'], 'text' => $o['body'], 'overlap' => Text::overlap($c['body'], $o['body'])];
                 }
             }
-            $card = $this->db->row('SELECT id, name, operator, contact, trusted, accepted, rejected FROM {cards} WHERE id = ?', [(int) $c['card_id']]);
+            $card = $this->db->row('SELECT id, name, operator, contact, signed_by, signed_in, trusted, accepted, rejected FROM {cards} WHERE id = ?', [(int) $c['card_id']]);
             return ['contribution' => $c, 'item' => $item, 'file' => $file, 'card' => $card, 'compare' => $compare];
         }, $rows);
     }

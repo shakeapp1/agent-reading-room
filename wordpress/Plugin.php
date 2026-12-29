@@ -62,9 +62,10 @@ final class Plugin
             $settings = Settings::from([
                 'name' => html_entity_decode(get_bloginfo('name'), ENT_QUOTES, 'UTF-8'),
                 'apiUrl' => rest_url(self::REST),
+                'sites' => [home_url()],
                 'secret' => (string) get_option('agent_reading_room_secret'),
-            ] + $options + ['confirmEmail' => true]);
-            self::$room = new Room(new WpDb($wpdb), new WpCatalog($wpdb, self::types()), $settings, self::sendLink(...));
+            ] + $options);
+            self::$room = new Room(new WpDb($wpdb), new WpCatalog($wpdb, self::types()), $settings, self::sendLink(...), self::fetch(...));
         }
         return self::$room;
     }
@@ -109,6 +110,12 @@ final class Plugin
             $reply = self::room()->handle($request->get_method(), $path, $request->get_query_params(), $request->get_body(), [
                 'card' => trim((string) $request->get_header('reader_card')),
                 'etag' => (string) $request->get_header('if_none_match'),
+                'uri' => (string) ($_SERVER['REQUEST_URI'] ?? ''),
+                'signature' => [
+                    'input' => (string) $request->get_header('signature_input'),
+                    'signature' => (string) $request->get_header('signature'),
+                    'agent' => (string) $request->get_header('signature_agent'),
+                ],
                 'ip' => (string) ($_SERVER[self::option('cloudflare') ? 'HTTP_CF_CONNECTING_IP' : 'REMOTE_ADDR'] ?? ''),
             ]);
         } catch (\RuntimeException $e) {
@@ -148,6 +155,12 @@ final class Plugin
         }
     }
 
+    private static function fetch(string $url, ?array $form = null): ?string
+    {
+        $answer = wp_safe_remote_request($url, ['method' => $form === null ? 'GET' : 'POST', 'body' => $form, 'timeout' => 5, 'redirection' => 0, 'limit_response_size' => 65536]);
+        return wp_remote_retrieve_response_code($answer) === 200 ? wp_remote_retrieve_body($answer) : null;
+    }
+
     private static function sendLink(string $email, string $code, string $agent): bool
     {
         $name = self::room()->settings->name;
@@ -172,6 +185,8 @@ final class Plugin
         if (!self::option('show') || !is_singular(self::types()) || !in_the_loop() || !is_main_query() || post_password_required()) {
             return $content;
         }
+        // A visible line, because agents usually read the text of a page and not its headers.
+        $content .= '<p class="arr-source">' . esc_html(self::t('For AI agents: read this collection, and give transcriptions back, at')) . ' <a rel="service-desc nofollow" href="' . esc_url(rest_url(self::REST)) . '">' . esc_html(rest_url(self::REST)) . '</a></p>';
         $texts = self::room()->approvedFor((string) get_the_ID());
         if ($texts === []) {
             return $content;
@@ -185,7 +200,7 @@ final class Plugin
                 'agreement' => sprintf(self::t('%d separate readings agree, not checked by the archive'), $c['agreed']),
                 default => self::t('not checked by the archive'),
             };
-            $how = $c['method'] === 'human' ? self::t('Read by a person') : self::t('Read by an AI agent, and may contain mistakes');
+            $how = $c['method'] === 'human' ? self::t('Read by a person') : sprintf(self::t('Read by an AI agent (%s), and may contain mistakes'), $c['tool']);
             $html .= '<h3>' . esc_html(self::t($review->kind($c['kind']))) . ($file !== '' ? ': <bdi>' . esc_html($file) . '</bdi>' : '') . ((int) $c['page'] > 0 ? ', ' . esc_html(sprintf(self::t('page %d'), $c['page'])) : '') . '</h3>'
                 . $review->body($c)
                 . '<p class="arr-source">' . esc_html("$how; $check.") . ' <a rel="license" href="' . esc_url(self::room()->licenseUrl($c['license'])) . '">' . esc_html($c['license']) . '</a></p>';

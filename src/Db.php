@@ -47,6 +47,9 @@ abstract class Db
                 operator varchar(200) NOT NULL,
                 contact varchar(200) NOT NULL,
                 origin char(32) NOT NULL,
+                signed_by varchar(120) NOT NULL,
+                person char(32) NOT NULL,
+                signed_in varchar(60) NOT NULL,
                 status varchar(12) NOT NULL,
                 confirm_hash varchar(64) NOT NULL,
                 trusted int NOT NULL,
@@ -86,6 +89,12 @@ abstract class Db
             "CREATE INDEX {contributions}_card ON {contributions} (card_id, status)",
             "CREATE INDEX {contributions}_status ON {contributions} (status, id)",
             "CREATE UNIQUE INDEX {contributions}_once ON {contributions} (card_id, body_hash)",
+            "CREATE INDEX {cards}_person ON {cards} (person)",
+            "CREATE TABLE {fetched} (
+                url_hash char(64) NOT NULL PRIMARY KEY,
+                body text NOT NULL,
+                fetched_at bigint NOT NULL
+            ) $end",
             "CREATE TABLE {usage} (
                 bucket varchar(80) NOT NULL,
                 period varchar(20) NOT NULL,

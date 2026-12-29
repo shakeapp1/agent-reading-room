@@ -6,5 +6,6 @@ COPY src /app/src
 COPY standalone /app/standalone
 COPY assets /app/assets
 COPY languages /app/languages
-RUN ln -s /app/standalone /var/www/html/reading-room && printf 'post_max_size=13M\n' > "$PHP_INI_DIR/conf.d/reading-room.ini"
+RUN printf 'Alias /reading-room /app/standalone\n<Directory /app/standalone>\n  Require all granted\n</Directory>\n' > /etc/apache2/conf-enabled/reading-room.conf \
+ && printf 'post_max_size=13M\n' > "$PHP_INI_DIR/conf.d/reading-room.ini"
 ENV READING_ROOM_CONFIG=/data/config.php

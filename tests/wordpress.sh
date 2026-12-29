@@ -24,7 +24,10 @@ wp plugin activate agent-reading-room
 
 php -S 127.0.0.1:8097 -t . "$repo/tests/router.php" 2> "$1/server.log" &
 server=$!
-trap 'kill $server; cat "$1/debug.log" 2>/dev/null || true' EXIT
+mkdir -p "$1/provider"
+PROVIDER_DIR="$1/provider" php -S 127.0.0.1:8080 "$repo/tests/provider.php" 2> "$1/provider.log" &
+provider=$!
+trap 'kill $server $provider; cat "$1/debug.log" 2>/dev/null || true' EXIT
 sleep 1
 test "$(curl -s -o /dev/null -w '%{http_code}' $site/wp-json/agent-reading-room/v1/items)" = 404 && echo "ok      the room is closed until the archive opens it"
 
@@ -41,11 +44,15 @@ hidden=$(wp --path="$1" post list --post_type=attachment --post_parent="$secret"
 test "$(curl -s -o /dev/null -w '%{http_code}' "$site/wp-json/agent-reading-room/v1/files/$secret-$hidden")" = 404 && echo "ok      the scan of a draft is refused"
 curl -s $site/robots.txt | grep -q 'Allow: /wp-json/agent-reading-room/v1' && echo "ok      robots.txt points to the room"
 
+# The short way: no registration, and a sign-in.
+wp --path="$1" eval 'update_option("agent_reading_room", ["confirmEmail" => false, "signInClient" => "room", "signInSecret" => "test-secret", "signInIssuer" => "http://127.0.0.1:8080", "privacyUrl" => "https://town.example/privacy", "cardsPerDay" => 50] + get_option("agent_reading_room"));'
+python3 tests/giving.py $site "$(wp --path="$1" post url "$open")" "$1/provider"
+
 cd "$1"
 tables() { wp db query "SHOW TABLES LIKE 'wp_arr_%'" --skip-column-names | wc -l | tr -d ' '; }
 cp -R wp-content/plugins/agent-reading-room "$1/again"
 wp plugin uninstall agent-reading-room --deactivate --quiet
-test "$(tables)" = 3 && echo "ok      deleting the plugin keeps the texts"
+test "$(tables)" = 4 && echo "ok      deleting the plugin keeps the texts"
 cp -R "$1/again" wp-content/plugins/agent-reading-room
 wp plugin activate agent-reading-room --quiet
 wp eval 'update_option("agent_reading_room", ["erase" => true] + get_option("agent_reading_room"));'

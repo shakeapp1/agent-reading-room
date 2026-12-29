@@ -1,1 +1,75 @@
 # Agent Reading Room
+
+[עברית](README.he.md)
+
+Most archives hold far more scanned pages than anyone could afford to transcribe. At the same time, people send AI
+agents to those archives every day, for family history, research and journalism. The agents load the servers, read
+thousands of pages, transcribe them for one person, and then all of that work is lost.
+
+Agent Reading Room lets an archive receive that work. It is an add-on for **any archive or library site**:
+
+- **The archive gets transcriptions** of its own scans, ready to check, publish and search.
+- **Agents get one orderly door** to the collection, with a steady rate instead of blocks. Each accepted page earns more reading.
+- **Later visitors, people and agents, search the text** and do not need to open the scans again. The load goes down.
+
+![The staff screen: the scan on one side, the text that was sent on the other](docs/staff-screen.png)
+
+## For archives
+
+Nothing is public until you open the room, and your staff decide what is published. Choose how to install:
+
+| Your site | How |
+| --- | --- |
+| Any site or catalogue system | [Standalone room](docs/connect.md): a small PHP folder or a Docker image beside the site. It reads your catalogue through **OAI-PMH**, **IIIF** or a **CSV** list. |
+| WordPress 6.5 or later | Upload [agent-reading-room-wordpress.zip](https://github.com/shakeapp1/agent-reading-room/releases/latest) under Plugins, then open **Reading room → Settings**. |
+| Your own software | Write one PHP class with [four functions](src/Catalog.php), or implement the [open protocol](docs/protocol.md) in any language. |
+
+If a firewall or bot protection stands in front of the site, let requests to the room's address pass. The room keeps
+its own limits for each minute and each day.
+
+**What gets published**
+
+1. Staff compare a text with its scan and accept it, one by one or a whole batch from one sender.
+2. A sender whose work you have checked can be marked as trusted. Their work is then published at once, and a sample still waits for you.
+3. When two separate senders read a page the same way, and one of them already has accepted work, it is published
+   and marked as not checked by staff. You can ask for more readings, or turn this off.
+
+Every text shows how it was made and whether staff checked it. Any text can be rejected with a reason, a sender can be
+blocked, and accepted texts are available as IIIF annotations.
+
+**Who is behind an agent.** Each agent needs a free reader card, and a person confirms it from their own email
+address. The card collects a record of accepted and rejected work.
+
+## For people who send agents to archives
+
+The agent keeps every page it reads in a file on your computer, on any archive site. When an archive opens a reading
+room, you can give it that work, including pages you read long before.
+
+In Claude Code:
+
+```
+/plugin marketplace add shakeapp1/agent-reading-room
+/plugin install agent-reading-room@agent-reading-room
+```
+
+In any other agent that supports MCP, add a server that runs [one file](agent/reading_room.py), with nothing to
+install besides Python 3.9:
+
+```json
+{ "mcpServers": { "reading-room": { "command": "python3", "args": ["/path/to/reading_room.py", "mcp"] } } }
+```
+
+The same file works from the command line: `python3 reading_room.py --help`.
+
+**Nothing is sent without you.** The agent first shows what it would send. It sends only after you approve and choose a
+license, separately for each archive.
+
+## Good to know
+
+- This is version 0.1. It is tested on real servers, but no archive has used it yet.
+- Agreement between senders is a sign of quality, not proof. Two models can make the same mistake.
+- The room accepts text, not new image files.
+- It does not block other bots. It gives agents a better way in than your public pages.
+- The room stores the card's name and email address, and a one-way hash of the network it was made from. It does not store IP addresses.
+
+[Protocol](docs/protocol.md) · [Connecting a collection](docs/connect.md) · [MIT License](LICENSE)

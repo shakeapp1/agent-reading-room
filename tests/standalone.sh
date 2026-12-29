@@ -24,13 +24,21 @@ PHP
 touch "$work/mail"
 READING_ROOM_CONFIG="$work/config.php" php -d sendmail_path="sh -c 'cat >> $work/mail'" -S 127.0.0.1:8099 -t . 2> "$work/server.log" &
 server=$!
-trap 'kill $server; grep -iE "error|warning|notice|deprecated" "$work/server.log" || true' EXIT
+mkdir "$work/provider"
+PROVIDER_DIR="$work/provider" php -S 127.0.0.1:8080 tests/provider.php 2> "$work/provider.log" &
+provider=$!
+trap 'kill $server $provider; grep -hiE "error|warning|notice|deprecated" "$work/server.log" "$work/provider.log" || true' EXIT
 sleep 1
 
 python3 tests/flow.py "$api" --mail "$work/mail" --accept "python3 tests/staff.py $api staff-test {id}" --secret-item none
 outside=$(curl -s "$api/items/out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["files"][0]["id"])')
 test "$(curl -s -o /dev/null -w '%{http_code}' "$api/files/$outside")" = 404 && echo "ok      a path outside the scans folder is refused"
 curl -s "$api/staff" | grep -q 'Town &lt;Archive&gt;' && echo "ok      the archive's name is escaped"
+
+# The short way: no registration, and a sign-in.
+sed -e "s/'confirmEmail' => true/'signInClient' => 'room', 'signInSecret' => 'test-secret', 'signInIssuer' => 'http:\/\/127.0.0.1:8080', 'privacyUrl' => 'https:\/\/town.example\/privacy', 'cardsPerDay' => 50/" "$work/config.php" > "$work/config.new"
+mv "$work/config.new" "$work/config.php"
+python3 tests/giving.py "$api" https://town.example/r/14 "$work/provider"
 
 # The room refuses to run with a database that anyone could download.
 printf "<?php return ['database' => '%s/x.sqlite', 'catalog' => '%s/catalog.csv'];" "$PWD" "$work" > "$work/config.php"

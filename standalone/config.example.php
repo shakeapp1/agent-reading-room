@@ -26,7 +26,14 @@ return [
     // Set to true only if every visit reaches the server through Cloudflare.
     'behindCloudflare' => false,
 
-    // Ask the person behind each agent to confirm their email address. Needs a server that can send mail.
+    // Optional: let the person behind each agent sign in with an account they have, in one click. You see their name and
+    // verified email address. Register an app with the provider first: see docs/connect.md.
+    // 'signInClient' => 'clid_...',
+    // 'signInSecret' => '...',
+    // 'privacyUrl' => 'https://archive.example/privacy',
+
+    // Optional: ask the person behind each agent to confirm their email address. It needs a server that can send
+    // mail, and it stops many people who want to give.
     'confirmEmail' => false,
     'mailFrom' => '',
 

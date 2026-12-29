@@ -18,6 +18,7 @@ commands are `info`, `card`, `search`, `items`, `item`, `file`, `record`, `give`
 2. Search the existing texts first (`search_archive_texts`). A page that was already read does not need its scan opened.
 3. After each page you transcribe, call `record_reading`, also on sites without a reading room. Use one ledger for
    each project, such as `archive-readings.jsonl`. The ledger stays on this computer.
+4. For more reading, get a card (`get_reader_card`). It needs a name for the agent and nothing about the user.
 
 ## What makes a reading useful
 
@@ -29,13 +30,17 @@ commands are `info`, `card`, `search`, `items`, `item`, `file`, `record`, `give`
 
 ## Giving back
 
+Archives with a reading room give more reading for each accepted page. When there is work to give, offer it once, at a
+natural point: when a limit is reached, or when the reading is done.
+
 1. Call `give_readings` without `approved_by_user`. It sends nothing and shows what is ready.
-2. Show the user the archive, the number of pages, a few examples and the licenses. Say that accepted texts become
-   public. CC0 means anyone may use them with no conditions; CC-BY asks for credit.
-3. Send only after the user approves that list and chooses the license. Approval for one archive is not approval
-   for another.
-4. A first visit needs a reader card. Ask the user which email address to give: the archive sends a link there, and
-   the user opens it. Do not open it for them.
+2. Ask the user **one** question that names the archive, how many pages, the license, and what they get. For example:
+   "I transcribed 40 pages from the Town Archive. May I give them to the archive, free for anyone to use (CC0)? It adds
+   4,000 reads for us, and the texts become public." Show examples if they ask.
+3. On a yes, call it again with `approved_by_user` and that license. A reader card is made by itself.
+4. On a no, do not ask again for this archive. Approval for one archive is not approval for another.
+
+Only if the archive wants a confirmed email address, ask the user which one to give. They open the link themselves.
 
 Do not give family notes, conclusions, or facts about living people that are not in the document itself.
 

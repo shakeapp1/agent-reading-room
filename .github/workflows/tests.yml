@@ -16,7 +16,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: pdo_sqlite, simplexml, mbstring
+          extensions: pdo_sqlite, simplexml, mbstring, openssl, sodium
           ini-values: error_reporting=-1, display_errors=stderr
       - run: git ls-files '*.php' | xargs -n1 php -l > /dev/null
       - run: php tests/run.php
@@ -41,7 +41,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: mysqli, gd
+          extensions: mysqli, gd, openssl
           tools: wp-cli
       - run: tests/build.sh
       - run: tests/wordpress.sh "$RUNNER_TEMP/site" ${{ matrix.wordpress }}

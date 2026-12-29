@@ -85,6 +85,12 @@ final class Text
         return $core($a) === $core($b);
     }
 
+    /** An address to send a request to: encrypted, or on this computer. */
+    public static function isSafeUrl(string $url): bool
+    {
+        return self::isWebUrl($url) && preg_match('~^(https://|http://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?/)~i', $url) === 1;
+    }
+
     public static function isWebUrl(string $url): bool
     {
         return preg_match('~^https?://[^\s<>"\']+$~i', $url) === 1 && parse_url($url, PHP_URL_HOST) !== null;

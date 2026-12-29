@@ -60,7 +60,7 @@ final class StaffPage
         $review = new Review($this->room, $this->t(...), $this->url, $this->token(), fn (array $q): string => $this->url . '?' . http_build_query($q));
         if ($post) {
             $_SESSION['message'] = $review->apply($_POST, 'staff');
-            $this->go($this->url . '?' . http_build_query(['view' => in_array($_POST['do'] ?? '', ['trust', 'untrust', 'block', 'unblock'], true) ? 'cards' : 'queue']));
+            $this->go($this->url . '?' . http_build_query(['view' => in_array($_POST['do'] ?? '', ['trust', 'untrust', 'block', 'unblock', 'forget'], true) ? 'cards' : 'queue']));
             return;
         }
         $message = $_SESSION['message'] ?? '';

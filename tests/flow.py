@@ -50,7 +50,7 @@ def page(url, data=None):
 
 info = agent("info", args.site)
 check("the room is found from the site's address", info["protocol"].startswith("agent-reading-room/"), info)
-check("a card needs an email address", "email address" in agent("card", args.site, "--name", "Test agent", ok=False))
+check("a card needs an email address", "which email address" in agent("card", args.site, "--name", "Test agent", ok=False))
 card = agent("card", args.site, "--name", "Test agent", "--email", "reader@example.org")
 check("the card waits", card["status"] == "unconfirmed", card)
 check("an unconfirmed card is refused", "has not been opened" in agent("items", args.site, ok=False))
@@ -71,9 +71,10 @@ agent("file", args.site, scan["id"], str(saved))
 check("the scan arrives whole", saved.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and saved.read_bytes()[-8:-4] == b"IEND", saved.stat().st_size)
 
 text = "No. 37, 3 March 1884\nEmil son of Anton Novak, merchant\nMidwife: Zdenka Molnar <b>\u05de\u05d9\u05dc\u05d4</b>"
-agent("record", ledger, "--item-url", item["url"], "--file", scan["url"], "--kind", "transcription", "--lang", "cs", "--method", "model", text=text)
-agent("record", ledger, "--site", args.site, "--item", item["id"], "--kind", "index", "--method", "model", "--field", "surname=Novak", "--field", "year=1884")
+agent("record", ledger, "--item-url", item["url"], "--file", scan["url"], "--kind", "transcription", "--lang", "cs", "--method", "model", "--tool", "Test Model 1", text=text)
+agent("record", ledger, "--site", args.site, "--item", item["id"], "--kind", "index", "--method", "model", "--tool", "Test Model 1", "--field", "surname=Novak", "--field", "year=1884")
 agent("record", ledger, "--item-url", "https://another-archive.example/7", "--kind", "note", "--method", "human", text="Kept for later")
+check("a reading must name its model", "which model" in agent("record", ledger, "--item-url", item["url"], "--kind", "note", "--method", "model", text="x", ok=False))
 preview = agent("give", ledger, args.site)
 check("the preview counts only this archive", preview["to_give"] == 2, preview)
 check("the preview sends nothing", agent("status", args.site)["waiting"] == 0)
@@ -99,7 +100,7 @@ check("annotations for image viewers", notes["type"] == "AnnotationPage" and len
 if args.wordpress:
     html = page(item["url"])
     check("visitors see the text, escaped", "Zdenka Molnar &lt;b&gt;" in html and "<b>\u05de" not in html)
-    check("and how it was made", "Read by an AI agent, and may contain mistakes; checked by the archive." in html)
+    check("and how it was made", "Read by an AI agent (Test Model 1), and may contain mistakes; checked by the archive." in html)
     check("the site's search finds it", "Register page 14" in page(args.site + "/?s=Zdenka"))
     check("the site's search still works", "Register page 14" not in page(args.site + "/?s=Nowhereword"))
 
@@ -110,7 +111,7 @@ calls = [{"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-0
 run = subprocess.run([sys.executable, str(tool), "mcp"], input="".join(json.dumps({"jsonrpc": "2.0", **c}) + "\n" for c in calls), capture_output=True, text=True, env=env, timeout=100)
 answers = {a["id"]: a for a in map(json.loads, run.stdout.splitlines())}
 check("MCP: one answer for each call", sorted(answers) == [1, 2, 3, 4, 5], run.stdout + run.stderr)
-check("MCP: tools", len(answers[2]["result"]["tools"]) == 9)
+check("MCP: tools", len(answers[2]["result"]["tools"]) == 10)
 check("MCP: search", "Zdenka" in answers[3]["result"]["content"][0]["text"])
 check("MCP: approval must be true, not a word", "Nothing was sent" in answers[4]["result"]["content"][0]["text"], answers[4])
 check("MCP: missing arguments are an error", answers[5]["result"]["isError"])
