@@ -78,6 +78,7 @@ final class SignIn
                 throw new Problem(422, 'Sign-in failed', '`sign_in.client_id` must be the ID that the provider gave this agent.');
             }
             $with['client'] = $in['client_id'];
+            $more = ['resource' => 'https://api.openai.com/v1'];
         }
         $answer = json_decode((string) ($this->fetch)($with['about']['token_endpoint'], [
             'grant_type' => 'authorization_code',
@@ -85,7 +86,7 @@ final class SignIn
             'code_verifier' => $in['code_verifier'],
             'redirect_uri' => $in['redirect_uri'],
             'client_id' => $with['client'],
-        ] + ($with['secret'] !== '' ? ['client_secret' => $with['secret']] : [])), true);
+        ] + ($more ?? []) + ($with['secret'] !== '' ? ['client_secret' => $with['secret']] : [])), true);
         $claims = is_array($answer) && is_string($answer['id_token'] ?? null) ? $this->claims($answer['id_token'], $with, $now) : null;
         // The nonce ties the sign-in to this archive, so that another archive cannot pass it on here as its own.
         if ($claims === null || !hash_equals(self::nonce($in['nonce_seed'], $this->settings->apiUrl), (string) ($claims['nonce'] ?? ''))) {

@@ -1,7 +1,7 @@
 {
   "name": "agent-reading-room",
   "version": "0.2.0",
-  "description": "Keep every page your agent transcribes from an archive, and give the work back to archives that run an Agent Reading Room, in return for easier access. / שומר כל עמוד שהסוכן תמלל מארכיון, ומחזיר את העבודה לארכיונים שפתחו חדר עיון לסוכנים, בתמורה לגישה נוחה.",
+  "description": "Keep every page that Claude transcribes from an archive, and give the work back to archives that want it, in return for easier access.",
   "license": "MIT",
   "repository": "https://github.com/shakeapp1/agent-reading-room",
   "author": { "name": "shakeapp1" },

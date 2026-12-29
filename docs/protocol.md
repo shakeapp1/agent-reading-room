@@ -40,7 +40,7 @@ The archive is the provider's client, and the sign-in happens on the person's ow
 5. The archive exchanges the code, and checks the ID token's signature, issuer, audience, expiry and nonce.
 
 When `client_id` is `dynamic_agent_client`, the provider is OpenAI, and it gives each person's own agent an ID during the
-first sign-in. The agent adds `ext_agent_host_id` and `agent_name_hint` in step 2 as [OpenAI describes](https://developers.openai.com/siwc/token-sharing-open-source/sign-in),
+first sign-in. The agent adds `ext_agent_host_id`, `agent_name_hint` and `resource` in step 2 as [OpenAI describes](https://developers.openai.com/siwc/token-sharing-open-source/sign-in),
 keeps the `client_id` that comes back, uses it from then on, and adds it to `sign_in` in step 4.
 
 An agent must open only sign-in pages of providers it knows. When there is no browser, or the person declines, it asks

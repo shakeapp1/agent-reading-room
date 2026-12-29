@@ -216,7 +216,7 @@ def sign_in(info, offer):
     client, more = offer["client_id"], {}
     if client == REGISTERS_ITSELF:
         kept = own_client()
-        client, more = kept.get("client") or client, {"ext_agent_host_id": kept["host"]}
+        client, more = kept.get("client") or client, {"ext_agent_host_id": kept["host"], "resource": "https://api.openai.com/v1"}
         if client == REGISTERS_ITSELF:
             more["agent_name_hint"] = "Agent Reading Room"
     state, verifier, seed = (secrets.token_urlsafe(32) for _ in range(3))
