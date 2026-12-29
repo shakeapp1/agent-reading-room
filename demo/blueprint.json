@@ -1,0 +1,16 @@
+{
+  "$schema": "https://playground.wordpress.net/blueprint-schema.json",
+  "meta": { "title": "Agent Reading Room, with a made-up archive", "author": "shakeapp1" },
+  "landingPage": "/wp-admin/admin.php?page=agent-reading-room&view=queue",
+  "preferredVersions": { "php": "8.3", "wp": "latest" },
+  "features": { "networking": true },
+  "login": true,
+  "steps": [
+    {
+      "step": "installPlugin",
+      "pluginData": { "resource": "git:directory", "url": "https://github.com/shakeapp1/agent-reading-room", "ref": "main", "refType": "branch" },
+      "options": { "activate": true, "targetFolderName": "agent-reading-room" }
+    },
+    { "step": "runPHP", "code": "<?php require '/wordpress/wp-content/plugins/agent-reading-room/demo/seed.php';" }
+  ]
+}
