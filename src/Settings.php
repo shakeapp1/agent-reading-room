@@ -60,12 +60,14 @@ final class Settings
      */
     public bool $confirmEmail = false;
 
-    // Sign-in for the person behind the agent, through any OpenID Connect provider. It is offered when there is a client ID
-    // and a privacy policy. The return address to register with the provider is http://127.0.0.1:*/callback
-    public string $signInClient = '';
-    public string $signInSecret = '';
-    public string $signInName = 'Claude';
-    public string $signInIssuer = 'https://identity.anthropic.com/users';
+    /**
+     * Sign-in for the person behind the agent: ['claude' => ['client' => ..., 'secret' => ...], 'google' => [...], 'chatgpt' => []].
+     * ChatGPT needs nothing. Any other OpenID Connect provider also has 'name' and 'issuer'. The return address to register
+     * is in docs/connect.md. Sign-in is offered only when there is a privacy policy.
+     *
+     * @var array<string, array<string, string>>
+     */
+    public array $signIn = [];
     public string $privacyUrl = '';
 
     /** @var list<string> */
@@ -84,7 +86,7 @@ final class Settings
             $s->$key = match (gettype($s->$key)) {
                 'integer' => max(0, (int) $value),
                 'boolean' => (bool) $value,
-                'array' => array_values((array) $value),
+                'array' => $key === 'signIn' ? array_map(static fn (mixed $v): array => (array) $v, (array) $value) : array_values((array) $value),
                 default => (string) $value,
             };
         }

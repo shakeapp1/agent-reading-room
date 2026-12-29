@@ -8,7 +8,7 @@ return [
     'apiUrl' => 'https://archive.example/reading-room/standalone/index.php',
     'termsUrl' => '',
 
-    // The list of items. See docs/standalone.md for its columns.
+    // The list of items. See docs/connect.md for its columns.
     'catalog' => '/home/archive/private/catalog.csv',
 
     // The folder that holds the scans named in the list.
@@ -27,10 +27,14 @@ return [
     'behindCloudflare' => false,
 
     // Optional: let the person behind each agent sign in with an account they have, in one click. You see their name and
-    // verified email address. Register an app with the provider first: see docs/connect.md.
-    // 'signInClient' => 'clid_...',
-    // 'signInSecret' => '...',
+    // verified email address. ChatGPT needs no registration. For Claude and Google, register an app with them first: see
+    // docs/connect.md.
     // 'privacyUrl' => 'https://archive.example/privacy',
+    // 'signIn' => [
+    //     'chatgpt' => [],
+    //     'claude' => ['client' => 'clid_...', 'secret' => '...'],
+    //     'google' => ['client' => '...', 'secret' => '...'],
+    // ],
 
     // Optional: ask the person behind each agent to confirm their email address. It needs a server that can send
     // mail, and it stops many people who want to give.

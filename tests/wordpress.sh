@@ -45,7 +45,7 @@ test "$(curl -s -o /dev/null -w '%{http_code}' "$site/wp-json/agent-reading-room
 curl -s $site/robots.txt | grep -q 'Allow: /wp-json/agent-reading-room/v1' && echo "ok      robots.txt points to the room"
 
 # The short way: no registration, and a sign-in.
-wp --path="$1" eval 'update_option("agent_reading_room", ["confirmEmail" => false, "signInClient" => "room", "signInSecret" => "test-secret", "signInIssuer" => "http://127.0.0.1:8080", "privacyUrl" => "https://town.example/privacy", "cardsPerDay" => 50] + get_option("agent_reading_room"));'
+wp --path="$1" eval 'update_option("agent_reading_room", ["confirmEmail" => false, "signIn" => ["other" => ["name" => "Town ID", "issuer" => "http://127.0.0.1:8080", "client" => "room", "secret" => "test-secret"], "chatgpt" => ["issuer" => "http://127.0.0.1:8080"]], "privacyUrl" => "https://town.example/privacy", "cardsPerDay" => 50] + get_option("agent_reading_room"));'
 python3 tests/giving.py $site "$(wp --path="$1" post url "$open")" "$1/provider"
 
 cd "$1"

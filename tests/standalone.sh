@@ -36,7 +36,7 @@ test "$(curl -s -o /dev/null -w '%{http_code}' "$api/files/$outside")" = 404 && 
 curl -s "$api/staff" | grep -q 'Town &lt;Archive&gt;' && echo "ok      the archive's name is escaped"
 
 # The short way: no registration, and a sign-in.
-sed -e "s/'confirmEmail' => true/'signInClient' => 'room', 'signInSecret' => 'test-secret', 'signInIssuer' => 'http:\/\/127.0.0.1:8080', 'privacyUrl' => 'https:\/\/town.example\/privacy', 'cardsPerDay' => 50/" "$work/config.php" > "$work/config.new"
+sed -e "s/'confirmEmail' => true/'signIn' => ['town' => ['name' => 'Town ID', 'issuer' => 'http:\/\/127.0.0.1:8080', 'client' => 'room', 'secret' => 'test-secret'], 'chatgpt' => ['issuer' => 'http:\/\/127.0.0.1:8080']], 'privacyUrl' => 'https:\/\/town.example\/privacy', 'cardsPerDay' => 50/" "$work/config.php" > "$work/config.new"
 mv "$work/config.new" "$work/config.php"
 python3 tests/giving.py "$api" https://town.example/r/14 "$work/provider"
 

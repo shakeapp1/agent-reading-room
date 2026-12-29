@@ -4,14 +4,24 @@ declare(strict_types=1);
 namespace ReadingRoom;
 
 /**
- * Lets the person behind an agent show who they are, with an account they already have. Works with any OpenID Connect
- * provider, such as Sign in with Claude. The archive registers its own app with the provider.
+ * Lets the person behind an agent show who they are, with an account they already have: Claude, ChatGPT, Google, or any
+ * other OpenID Connect provider. The archive registers its own app with the provider, except for ChatGPT, where each
+ * person's own agent is registered while they sign in.
  *
  * The browser returns to the agent on the person's own computer (RFC 8252), and the agent hands the one-time code to the
  * archive, which exchanges it here. The person's password never reaches the agent or the archive.
  */
 final class SignIn
 {
+    public const PROVIDERS = [
+        'claude' => ['name' => 'Claude', 'issuer' => 'https://identity.anthropic.com/users'],
+        'chatgpt' => ['name' => 'ChatGPT', 'issuer' => 'https://auth.openai.com', 'client' => self::REGISTERS_ITSELF],
+        'google' => ['name' => 'Google', 'issuer' => 'https://accounts.google.com'],
+    ];
+
+    /** OpenAI's name for an agent on a person's own computer that has no client ID yet. */
+    private const REGISTERS_ITSELF = 'dynamic_agent_client';
+
     /** @param \Closure(string $url, bool $newer): array $kept a public JSON file, which is kept for a day */
     public function __construct(
         private readonly Settings $settings,
@@ -20,32 +30,40 @@ final class SignIn
     ) {
     }
 
-    /** What an agent needs to open the sign-in, or null when the archive has not set one up. */
-    public function offer(): ?array
+    /** What an agent needs to open each sign-in that the archive has set up. */
+    public function offers(): array
     {
-        $about = $this->provider();
-        return $about === null ? null : [
-            'with' => $this->settings->signInName,
-            'optional' => !$this->settings->confirmEmail,
-            'archive_gets' => 'name and email address',
-            'privacy' => $this->settings->privacyUrl,
-            'issuer' => $this->settings->signInIssuer,
-            'authorization_endpoint' => $about['authorization_endpoint'],
-            'client_id' => $this->settings->signInClient,
-            'scope' => 'openid email profile',
-            'answer_has_iss' => (bool) ($about['authorization_response_iss_parameter_supported'] ?? false),
-        ];
+        $offers = [];
+        foreach (array_keys($this->settings->signIn) as $id) {
+            $with = $this->provider((string) $id);
+            if ($with !== null) {
+                $offers[] = [
+                    'provider' => (string) $id,
+                    'with' => $with['name'],
+                    'optional' => !$this->settings->confirmEmail,
+                    'archive_gets' => 'name and email address',
+                    'privacy' => $this->settings->privacyUrl,
+                    'issuer' => $with['issuer'],
+                    'authorization_endpoint' => $with['about']['authorization_endpoint'],
+                    'client_id' => $with['client'],
+                    'scope' => 'openid email profile',
+                    'answer_has_iss' => (bool) ($with['about']['authorization_response_iss_parameter_supported'] ?? false),
+                ];
+            }
+        }
+        return $offers;
     }
 
     /**
      * Exchanges the code for the provider's signed statement of who signed in.
      *
-     * @param array<mixed> $in code, code_verifier, redirect_uri and nonce_seed, from the agent
-     * @return array{id: string, name: string, email: string}
+     * @param array<mixed> $in provider, code, code_verifier, redirect_uri and nonce_seed, from the agent
+     * @return array{id: string, name: string, email: string, with: string}
      */
     public function person(array $in, int $now): array
     {
-        $about = $this->provider() ?? throw new Problem(422, 'No sign-in here', 'This archive has not set up a sign-in. Ask for a card without it.');
+        $with = $this->provider(is_string($in['provider'] ?? null) ? $in['provider'] : '')
+            ?? throw new Problem(422, 'No sign-in here', 'This archive has not set up this sign-in. The ones it has are in `cards.sign_in` of its description.');
         foreach (['code', 'code_verifier', 'redirect_uri', 'nonce_seed'] as $field) {
             if (!is_string($in[$field] ?? null) || $in[$field] === '' || strlen($in[$field]) > 4096) {
                 throw new Problem(422, 'Sign-in failed', "`sign_in.$field` is missing.");
@@ -54,20 +72,28 @@ final class SignIn
         if (preg_match('~^http://(127\.0\.0\.1|localhost|\[::1\]):\d{1,5}/callback$~D', $in['redirect_uri']) !== 1) {
             throw new Problem(422, 'Sign-in failed', '`sign_in.redirect_uri` must be on the computer that opened the sign-in.');
         }
-        $answer = json_decode((string) ($this->fetch)($about['token_endpoint'], [
+        if ($with['client'] === self::REGISTERS_ITSELF) {
+            // The provider gave this person's agent an ID of its own. The code works only with that ID.
+            if (!is_string($in['client_id'] ?? null) || preg_match('/^oaiapp_[\w-]{1,200}$/D', $in['client_id']) !== 1) {
+                throw new Problem(422, 'Sign-in failed', '`sign_in.client_id` must be the ID that the provider gave this agent.');
+            }
+            $with['client'] = $in['client_id'];
+        }
+        $answer = json_decode((string) ($this->fetch)($with['about']['token_endpoint'], [
             'grant_type' => 'authorization_code',
             'code' => $in['code'],
             'code_verifier' => $in['code_verifier'],
             'redirect_uri' => $in['redirect_uri'],
-            'client_id' => $this->settings->signInClient,
-        ] + ($this->settings->signInSecret !== '' ? ['client_secret' => $this->settings->signInSecret] : [])), true);
-        $claims = is_array($answer) && is_string($answer['id_token'] ?? null) ? $this->claims($answer['id_token'], $about, $now) : null;
+            'client_id' => $with['client'],
+        ] + ($with['secret'] !== '' ? ['client_secret' => $with['secret']] : [])), true);
+        $claims = is_array($answer) && is_string($answer['id_token'] ?? null) ? $this->claims($answer['id_token'], $with, $now) : null;
         // The nonce ties the sign-in to this archive, so that another archive cannot pass it on here as its own.
         if ($claims === null || !hash_equals(self::nonce($in['nonce_seed'], $this->settings->apiUrl), (string) ($claims['nonce'] ?? ''))) {
             throw new Problem(422, 'Sign-in failed', 'The sign-in could not be checked. Start it again, or ask for a card without it.');
         }
         return [
-            'id' => $claims['sub'],
+            'id' => "{$with['issuer']} {$claims['sub']}",
+            'with' => $with['name'],
             'name' => is_string($claims['name'] ?? null) ? mb_strcut($claims['name'], 0, 200) : '',
             'email' => ($claims['email_verified'] ?? false) === true && is_string($claims['email'] ?? null) && strlen($claims['email']) <= 200 ? $claims['email'] : '',
         ];
@@ -78,25 +104,27 @@ final class SignIn
         return self::base64url(hash('sha256', "$seed\n$apiUrl", true));
     }
 
-    /** The provider's own description, or null when sign-in is not set up or cannot be used. */
-    private function provider(): ?array
+    /** A provider's name, issuer, client, secret and own description, or null when it is not set up or cannot be used. */
+    private function provider(string $id): ?array
     {
-        $s = $this->settings;
+        $with = array_filter($this->settings->signIn[$id] ?? [], static fn (mixed $v): bool => is_string($v) && $v !== '')
+            + (self::PROVIDERS[$id] ?? []) + ['name' => '', 'issuer' => '', 'client' => '', 'secret' => ''];
         // A sign-in hands over personal details, so the archive must say how it treats them.
-        if ($s->signInClient === '' || !Text::isWebUrl($s->privacyUrl) || !function_exists('openssl_verify')) {
+        if (!isset($this->settings->signIn[$id]) || $with['client'] === '' || $with['name'] === '' || $with['issuer'] === ''
+            || !Text::isWebUrl($this->settings->privacyUrl) || !function_exists('openssl_verify')) {
             return null;
         }
-        $about = ($this->kept)(rtrim($s->signInIssuer, '/') . '/.well-known/openid-configuration', false);
+        $about = ($this->kept)(rtrim($with['issuer'], '/') . '/.well-known/openid-configuration', false);
         foreach (['authorization_endpoint', 'token_endpoint', 'jwks_uri'] as $field) {
             if (!is_string($about[$field] ?? null) || !Text::isSafeUrl($about[$field])) {
                 return null;
             }
         }
-        return ($about['issuer'] ?? '') === $s->signInIssuer ? $about : null;
+        return ($about['issuer'] ?? '') === $with['issuer'] ? $with + ['about' => $about] : null;
     }
 
     /** The claims of an ID token, or null when any check fails. */
-    private function claims(string $token, array $about, int $now): ?array
+    private function claims(string $token, array $with, int $now): ?array
     {
         $parts = explode('.', $token);
         if (count($parts) !== 3) {
@@ -113,7 +141,7 @@ final class SignIn
         }
         $signed = false;
         foreach ([false, true] as $newer) {
-            foreach ((array) (($this->kept)($about['jwks_uri'], $newer)['keys'] ?? []) as $key) {
+            foreach ((array) (($this->kept)($with['about']['jwks_uri'], $newer)['keys'] ?? []) as $key) {
                 $pem = is_array($key) && ($key['kid'] ?? null) === ($head['kid'] ?? '') && ($key['alg'] ?? $head['alg']) === $head['alg'] ? self::pem($key, $head['alg']) : null;
                 $signed = $signed || ($pem !== null && openssl_verify("$parts[0].$parts[1]", $signature, $pem, OPENSSL_ALGO_SHA256) === 1);
             }
@@ -123,8 +151,8 @@ final class SignIn
         }
         $for = (array) ($claims['aud'] ?? []);
         $good = $signed
-            && ($claims['iss'] ?? '') === $this->settings->signInIssuer
-            && $for === [$this->settings->signInClient]
+            && ($claims['iss'] ?? '') === $with['issuer']
+            && $for === [$with['client']]
             && (int) ($claims['exp'] ?? 0) > $now
             && (int) ($claims['nbf'] ?? 0) <= $now + 60
             && is_string($claims['sub'] ?? null) && $claims['sub'] !== '';

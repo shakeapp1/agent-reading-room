@@ -3,7 +3,7 @@
  * Plugin Name:       Agent Reading Room
  * Plugin URI:        https://github.com/shakeapp1/agent-reading-room
  * Description:       AI agents that read your archive give their transcriptions back, and get orderly access in return.
- * Version:           0.1.0
+ * Version:           0.2.0
  * Requires at least: 6.5
  * Requires PHP:      8.1
  * License:           MIT

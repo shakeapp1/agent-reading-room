@@ -274,7 +274,7 @@ check('its waiting work is rejected', $d->room->totals()['waiting'], 0);
 
 // --- The person behind the agent signs in
 /** A sign-in service, with one person who approves. */
-function provider(Desk $d, array $claims = [], array $head = [], string $signWith = 'ec', array $about = []): void
+function provider(Desk $d, array $claims = [], array $head = [], string $signWith = 'ec', array $about = [], string $id = 'https://sign.example', string $secret = 'hush'): void
 {
     static $keys;
     $keys ??= [
@@ -282,22 +282,21 @@ function provider(Desk $d, array $claims = [], array $head = [], string $signWit
         'rsa' => openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]),
         'other' => openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']),
     ];
-    $id = 'https://sign.example';
     $pad = static fn (string $n): string => str_pad(ltrim($n, "\0"), 32, "\0", STR_PAD_LEFT);
     $ec = openssl_pkey_get_details($keys['ec'])['ec'];
     $rsa = openssl_pkey_get_details($keys['rsa'])['rsa'];
-    $d->web = [
+    $d->web += [
         "$id/.well-known/openid-configuration" => json_encode($about + ['issuer' => $id, 'authorization_endpoint' => "$id/a", 'token_endpoint' => "$id/t", 'jwks_uri' => "$id/k"]),
         "$id/k" => json_encode(['keys' => [
             ['kty' => 'EC', 'crv' => 'P-256', 'alg' => 'ES256', 'kid' => 'ec', 'x' => SignIn::base64url($pad($ec['x'])), 'y' => SignIn::base64url($pad($ec['y']))],
             ['kty' => 'RSA', 'alg' => 'RS256', 'kid' => 'rsa', 'n' => SignIn::base64url($rsa['n']), 'e' => SignIn::base64url($rsa['e'])],
         ]]),
-        "$id/t" => static function (?array $form) use ($d, $claims, $head, $signWith, $keys, $pad, $id): ?string {
-            if ($form['code'] !== 'good' || $form['client_secret'] !== 'hush') {
+        "$id/t" => static function (?array $form) use ($d, $claims, $head, $signWith, $keys, $pad, $id, $secret): ?string {
+            if ($form['code'] !== 'good' || ($form['client_secret'] ?? '') !== $secret) {
                 return null;
             }
             $signed = SignIn::base64url(json_encode($head + ['alg' => $signWith === 'rsa' ? 'RS256' : 'ES256', 'kid' => $signWith === 'rsa' ? 'rsa' : 'ec'])) . '.' . SignIn::base64url(json_encode($claims + [
-                'iss' => $id, 'sub' => 'p1', 'aud' => 'room', 'exp' => $d->room->clock + 600, 'nonce' => SignIn::nonce('seed', 'https://a.example/api'), 'name' => 'Dana  Example', 'email' => 'dana@example.org', 'email_verified' => true,
+                'iss' => $id, 'sub' => 'p1', 'aud' => $form['client_id'], 'exp' => $d->room->clock + 600, 'nonce' => SignIn::nonce('seed', 'https://a.example/api'), 'name' => 'Dana  Example', 'email' => 'dana@example.org', 'email_verified' => true,
             ]));
             openssl_sign($signed, $signature, $keys[$signWith], OPENSSL_ALGO_SHA256);
             if ($signWith !== 'rsa') {
@@ -308,18 +307,18 @@ function provider(Desk $d, array $claims = [], array $head = [], string $signWit
         },
     ];
 }
-$options = ['signInClient' => 'room', 'signInSecret' => 'hush', 'signInIssuer' => 'https://sign.example', 'privacyUrl' => 'https://a.example/privacy'];
-$proof = ['code' => 'good', 'code_verifier' => 'v', 'redirect_uri' => 'http://127.0.0.1:5123/callback', 'nonce_seed' => 'seed'];
+$options = ['signIn' => ['town' => ['name' => 'Town ID', 'issuer' => 'https://sign.example', 'client' => 'room', 'secret' => 'hush']], 'privacyUrl' => 'https://a.example/privacy'];
+$proof = ['provider' => 'town', 'code' => 'good', 'code_verifier' => 'v', 'redirect_uri' => 'http://127.0.0.1:5123/callback', 'nonce_seed' => 'seed'];
 $enter = static fn (Desk $d, array $changed = [], string $ip = '192.0.2.1'): Reply => $d->call('POST', 'cards', body: ['name' => 'Agent', 'contact' => 'false@example.org', 'sign_in' => $changed + $proof], ip: $ip);
 $d = new Desk($options + ['confirmEmail' => true]);
 provider($d);
-$offer = $d->call('GET', '')->body['cards']['sign_in'];
+$offer = $d->call('GET', '')->body['cards']['sign_in'][0];
 check('the room offers the sign-in', [$offer['client_id'], $offer['authorization_endpoint'], $offer['privacy'], $offer['optional']], ['room', 'https://sign.example/a', 'https://a.example/privacy', false]);
 check('and keeps its secret', str_contains(json_encode($d->call('GET', '')->body), 'hush'), false);
 check('the provider is asked once a day', count($d->asked), 1);
 $r = $enter($d);
 check('a person who signed in needs no email link', [$r->status, $r->body['status'], $r->body['signed_in_as']], [201, 'active', 'Dana Example']);
-check('staff see who it is, from the provider and not from the agent', array_intersect_key($d->room->cards()[0], ['operator' => 1, 'contact' => 1, 'signed_in' => 1]), ['operator' => 'Dana Example', 'contact' => 'dana@example.org', 'signed_in' => 'Claude']);
+check('staff see who it is, from the provider and not from the agent', array_intersect_key($d->room->cards()[0], ['operator' => 1, 'contact' => 1, 'signed_in' => 1]), ['operator' => 'Dana Example', 'contact' => 'dana@example.org', 'signed_in' => 'Town ID']);
 check('visitors do not', str_contains(json_encode($d->call('GET', 'cards/me', $r->body['token'])->body), 'dana@'), false);
 foreach ([
     'another archive' => [['nonce' => SignIn::nonce('seed', 'https://b.example/api')]], 'no nonce' => [['nonce' => null]], 'another app' => [['aud' => 'else']], 'several apps' => [['aud' => ['room', 'else']]],
@@ -342,11 +341,22 @@ check('the answer must return to the person\'s own computer', $enter($d, ['redir
 foreach ([['issuer' => 'https://x.example'], ['token_endpoint' => 'http://sign.example/t'], ['token_endpoint' => null]] as $about) {
     $d = new Desk($options);
     provider($d, about: $about);
-    check('a provider that does not fit is not offered', $d->call('GET', '')->body['cards']['sign_in'], null);
+    check('a provider that does not fit is not offered', $d->call('GET', '')->body['cards']['sign_in'], []);
 }
 $d = new Desk(['privacyUrl' => ''] + $options);
 provider($d);
-check('no sign-in without a privacy policy', [$d->call('GET', '')->body['cards']['sign_in'], $enter($d)->status], [null, 422]);
+check('no sign-in without a privacy policy', [$d->call('GET', '')->body['cards']['sign_in'], $enter($d)->status], [[], 422]);
+check('no sign-in that the archive did not set up', $enter(new Desk($options), ['provider' => 'google'])->status, 422);
+$d = new Desk(['signIn' => ['chatgpt' => [], 'claude' => ['client' => 'clid_1', 'secret' => 'hush'], 'google' => ['client' => '']]] + $options);
+provider($d, id: 'https://identity.anthropic.com/users');
+provider($d, id: 'https://auth.openai.com', secret: '');
+check('several sign-ins, and only those that are ready', array_column($d->call('GET', '')->body['cards']['sign_in'], 'client_id', 'provider'), ['chatgpt' => 'dynamic_agent_client', 'claude' => 'clid_1']);
+check('Claude', [$enter($d, ['provider' => 'claude'])->status, $d->room->cards()[0]['signed_in']], [201, 'Claude']);
+check('ChatGPT, with the ID that this person\'s agent got', [$enter($d, ['provider' => 'chatgpt', 'client_id' => 'oaiapp_7'])->status, $d->room->cards()[0]['signed_in']], [201, 'ChatGPT']);
+foreach ([[], ['client_id' => 'dynamic_agent_client'], ['client_id' => 'clid_1'], ['client_id' => ['oaiapp_7']]] as $wrong) {
+    check('ChatGPT without such an ID', $enter($d, $wrong + ['provider' => 'chatgpt'])->status, 422);
+}
+check('the same number at two providers is two people', count(array_unique(array_column($d->db->rows('SELECT person FROM {cards}'), 'person'))), 2);
 $d = new Desk($options);
 provider($d);
 [$one, $two] = [$enter($d)->body['token'], $enter($d, ip: '198.51.100.7')->body['token']];
@@ -362,6 +372,27 @@ check('texts that were given stay', count($d->call('GET', 'items/9')->body['cont
 $d->room->block(2, 'dana');
 $d->room->forget(2);
 check('a blocked person does not come back by signing in again', $enter($d)->status, 403);
+
+// --- Many pages at once
+$d = new Desk(['visitorPerMinute' => 10]);
+$d->send($d->card(), ['item' => '9']);
+$d->room->accept(1, 'dana');
+$r = $d->call('POST', 'plan', body: ['items' => ['2', '3', '9', 'zz', '9']]);
+check('a plan gives every text that exists, once', array_map(static fn (array $t): array => [$t['item'], $t['file'], $t['checked']], $r->body['texts']), [['2', '2-a', false], ['9', '9-a', 'by staff']]);
+check('and only the scans without a text', array_column($r->body['open'], 'file'), ['3-a', '3-b']);
+check('and names what is not here', $r->body['unknown'], ['zz']);
+check('and the pace', $r->body['pace'], ['at_once' => 1, 'seconds_between' => 5.0]);
+check('it counts as one read', $r->headers['Reads-Left-Today'], '99');
+foreach ([[], ['items' => []], ['items' => 'x'], ['items' => [1]], ['items' => ['a' => '1']], ['items' => array_fill(0, 51, '1')]] as $wrong) {
+    check('a wrong plan', $d->call('POST', 'plan', body: $wrong)->status, 422);
+}
+$d->room->clock = gmmktime(12, 0, 3, 6, 1, 2026);
+$scan = static fn (): Reply => $d->room->handle('GET', 'files/1-a', [], '', ['ip' => '203.0.113.5']);
+$sent = [$scan(), $scan(), $scan()];
+check('scans are not sent all at once', array_column($sent, 'status'), [200, 200, 429]);
+check('the wait is short, and costs no read', [$sent[2]->headers['Retry-After'], $sent[1]->headers['Reads-Left-Today']], ['7', '98']);
+$d->room->clock += 7;
+check('and the next one follows', [$scan()->status, $scan()->headers['Reads-Left-Today']], [200, '96']);
 
 // --- Services that sign their requests
 if (function_exists('sodium_crypto_sign_verify_detached')) {
@@ -437,7 +468,7 @@ foreach ([dirname(__DIR__) . '/src/Review.php', dirname(__DIR__) . '/standalone/
         isset($words[stripslashes($s)]) || $missing[$s] = true;
     }
 }
-foreach ((new \ReflectionClassConstant(Admin::class, 'NUMBERS'))->getValue() + (new \ReflectionClassConstant(Admin::class, 'SIGN_IN'))->getValue() as $s) {
+foreach (array_merge(array_values((new \ReflectionClassConstant(Admin::class, 'NUMBERS'))->getValue()), ...array_values(array_map(array_values(...), (new \ReflectionClassConstant(Admin::class, 'SIGN_IN'))->getValue()))) as $s) {
     isset($words[$s]) || $missing[$s] = true;
 }
 // Longer sentences in the dashboard file, wherever they are written.

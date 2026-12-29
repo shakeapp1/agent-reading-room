@@ -31,9 +31,17 @@ if ($path === '/keys') {
 }
 if ($path === '/authorize') {
     $answer = ['error' => 'access_denied'];
-    if (!is_file("$home/decline")) {
-        $answer = ['code' => bin2hex(random_bytes(8))];
-        file_put_contents("$home/{$answer['code']}", json_encode($_GET));
+    $asked = $_GET;
+    $new = $asked['client_id'] === 'dynamic_agent_client';
+    // As OpenAI does for an agent on a person's own computer: the first visit gives it an ID, and later ones use that ID.
+    if ($new) {
+        $asked['client_id'] = 'oaiapp_' . bin2hex(random_bytes(8));
+    }
+    $right = !str_starts_with($asked['client_id'], 'oaiapp_') || (str_starts_with($asked['ext_agent_host_id'] ?? '', 'urn:uuid:') && isset($asked['agent_name_hint']) === $new);
+    if ($right && !is_file("$home/decline")) {
+        $answer = ['code' => bin2hex(random_bytes(8))] + ($new ? ['client_id' => $asked['client_id']] : []);
+        file_put_contents("$home/{$answer['code']}", json_encode($asked));
+        file_put_contents("$home/log", ($new ? 'new' : 'known') . "\n", FILE_APPEND);
     }
     header("Location: {$_GET['redirect_uri']}?" . http_build_query($answer + ['iss' => $self, 'state' => $_GET['state']]), true, 303);
     exit;
@@ -41,7 +49,7 @@ if ($path === '/authorize') {
 if ($path === '/token' && ctype_xdigit($_POST['code'] ?? '') && is_file("$home/{$_POST['code']}")) {
     $asked = json_decode(file_get_contents("$home/{$_POST['code']}"), true);
     unlink("$home/{$_POST['code']}");
-    if ($_POST['client_secret'] !== 'test-secret' || $_POST['redirect_uri'] !== $asked['redirect_uri'] || SignIn::base64url(hash('sha256', $_POST['code_verifier'], true)) !== $asked['code_challenge']) {
+    if (($_POST['client_secret'] ?? '') !== (str_starts_with($asked['client_id'], 'oaiapp_') ? '' : 'test-secret') || $_POST['client_id'] !== $asked['client_id'] || $_POST['redirect_uri'] !== $asked['redirect_uri'] || SignIn::base64url(hash('sha256', $_POST['code_verifier'], true)) !== $asked['code_challenge']) {
         $json(['error' => 'invalid_grant'], 400);
     }
     $signed = SignIn::base64url(json_encode(['alg' => 'ES256', 'kid' => 'k1'])) . '.' . SignIn::base64url(json_encode([

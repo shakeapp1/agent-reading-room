@@ -70,6 +70,9 @@ saved = work / "scan.png"
 agent("file", args.site, scan["id"], str(saved))
 check("the scan arrives whole", saved.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and saved.read_bytes()[-8:-4] == b"IEND", saved.stat().st_size)
 
+pages = agent("pages", args.site, str(work / "scans"), item["id"], "nothing-here")
+check("many pages: the missing scan is saved", len(pages["scans"]) == 1 and Path(pages["scans"][0]["saved"]).read_bytes() == saved.read_bytes() and pages["unknown"] == ["nothing-here"], pages)
+
 text = "No. 37, 3 March 1884\nEmil son of Anton Novak, merchant\nMidwife: Zdenka Molnar <b>\u05de\u05d9\u05dc\u05d4</b>"
 agent("record", ledger, "--item-url", item["url"], "--file", scan["url"], "--kind", "transcription", "--lang", "cs", "--method", "model", "--tool", "Test Model 1", text=text)
 agent("record", ledger, "--site", args.site, "--item", item["id"], "--kind", "index", "--method", "model", "--tool", "Test Model 1", "--field", "surname=Novak", "--field", "year=1884")
@@ -93,6 +96,8 @@ check("search finds the text", len(found) == 1 and "Zdenka" in found[0]["snippet
 full = agent("item", args.site, item["id"])
 check("the text came back unchanged", full["contributions"][0]["text"] == text or full["contributions"][1]["text"] == text, full["contributions"])
 check("the scan needs nothing more", full["files"][0]["needs"] is None, full["files"])
+pages = agent("pages", args.site, str(work / "scans2"), item["id"])
+check("many pages: a page with a text is not opened again", pages["scans"] == [] and [t["text"] for t in pages["texts"] if t["kind"] == "transcription"] == [text], pages)
 notes = json.loads(page(item["api"] + "/annotations"))
 check("annotations for image viewers", notes["type"] == "AnnotationPage" and len(notes["items"]) == 2, notes)
 
@@ -110,7 +115,7 @@ calls = [{"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-0
 run = subprocess.run([sys.executable, str(tool), "mcp"], input="".join(json.dumps({"jsonrpc": "2.0", **c}) + "\n" for c in calls), capture_output=True, text=True, env=env, timeout=100)
 answers = {a["id"]: a for a in map(json.loads, run.stdout.splitlines())}
 check("MCP: one answer for each call", sorted(answers) == [1, 2, 3, 4, 5], run.stdout + run.stderr)
-check("MCP: tools", len(answers[2]["result"]["tools"]) == 10)
+check("MCP: tools", len(answers[2]["result"]["tools"]) == 11)
 check("MCP: search", "Zdenka" in answers[3]["result"]["content"][0]["text"])
 check("MCP: approval must be true, not a word", "Nothing was sent" in answers[4]["result"]["content"][0]["text"], answers[4])
 check("MCP: missing arguments are an error", answers[5]["result"]["isError"])
