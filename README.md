@@ -51,6 +51,9 @@ once in the browser, and you see their name and verified email address. Every te
 The agent keeps every page it reads in a file on your computer, on any archive site. When an archive opens a reading
 room, you can give it that work, including pages you read long before.
 
+In Claude, on the web, on the desktop and in Claude Code: add **Agent Reading Room** from [Claude's plugin directory](https://claude.ai/customize/plugins/id/9af38ade-26b7-4688-80c0-b3d5b82fcbbf%40anthropic-plugin-directory?via=directory).
+That version is instructions only. The full plugin, with a tool that does the work by itself, installs from here.
+
 In Claude Code:
 
 ```
