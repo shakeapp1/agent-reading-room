@@ -58,6 +58,18 @@ In Claude Code:
 /plugin install agent-reading-room@agent-reading-room
 ```
 
+In Gemini CLI:
+
+```
+gemini extensions install https://github.com/shakeapp1/agent-reading-room
+```
+
+In Google Antigravity:
+
+```
+agy plugin install https://github.com/shakeapp1/agent-reading-room
+```
+
 In any other agent that supports MCP, add a server that runs [one file](agent/reading_room.py), with nothing to
 install besides Python 3.9:
 

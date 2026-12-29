@@ -98,7 +98,7 @@ of these to `signIn` (in WordPress, on the settings screen):
 | Account | What you do first |
 | --- | --- |
 | ChatGPT (experimental) | Nothing. OpenAI gives each person's own agent an ID [while they sign in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in). |
-| Google | In [Google Cloud](https://console.cloud.google.com/auth/clients), create an OAuth client of the type **Desktop app**, and copy its client ID and secret. No return address is needed. |
+| Google | In [Google Cloud](https://console.cloud.google.com/auth/clients), create an OAuth client of the type **Desktop app**, and copy its client ID and secret. No return address is needed. While the app is in testing, only test users that you list can sign in: publish it on the **Audience** page. |
 | Claude (beta) | Register an app, as below, and copy its client ID and secret. |
 | Any other OpenID Connect provider | Register an app with the return address `http://127.0.0.1:*/callback`. Also set `name` and `issuer`. Your users add its host to `READING_ROOM_SIGN_IN_HOSTS`, because the agent opens only sign-in pages that it knows. |
 

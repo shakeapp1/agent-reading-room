@@ -376,6 +376,16 @@ check('texts that were given stay', count($d->call('GET', 'items/9')->body['cont
 $d->room->block(2, 'dana');
 $d->room->forget(2);
 check('a blocked person does not come back by signing in again', $enter($d)->status, 403);
+$d = new Desk(['signIn' => ['town' => ['issuer' => 'https://sign.example/'] + $options['signIn']['town']]] + $options);
+provider($d);
+check('a slash at the end of the address changes nothing', $enter($d)->status, 201);
+$d = new Desk(['signIn' => ['google' => ['client' => 'g1', 'secret' => 'hush']]] + $options);
+provider($d, ['iss' => 'accounts.google.com', 'name' => ''], signWith: 'rsa', id: 'https://accounts.google.com');
+$r = $enter($d, ['provider' => 'google']);
+check('Google, without https:// in its name and without a name of the person', [$r->status, $r->body['signed_in_as'] ?? '', $d->room->cards()[0]['signed_in']], [201, 'dana@example.org', 'Google']);
+$d = new Desk($options);
+provider($d, ['iss' => 'accounts.google.com']);
+check('that short form is only for Google', $enter($d)->status, 422);
 
 // --- Many pages at once
 $d = new Desk(['visitorPerMinute' => 10]);
@@ -408,7 +418,7 @@ if (function_exists('sodium_crypto_sign_verify_detached')) {
         'signature' => 'sig2=:jdq0SqOwHdyHr9+r5jw3iYZH6aNGKijYp/EstF4RQTQdi5N5YYKrD+mCT1HA1nZDsi6nJKuHxUi/5Syp3rLWBA==:',
         'agent' => '"https://signature-agent.test"',
     ];
-    $request = ['method' => 'GET', 'authority' => 'example.com', 'path' => '/path/to/resource'];
+    $request = ['method' => 'GET', 'scheme' => 'https', 'authority' => 'example.com', 'path' => '/path/to/resource'];
     $verify = static fn (array $h = [], array $r = [], array $hosts = ['signature-agent.test'], int $now = 1735689700, ?array $keys = null): ?string => Signature::verify($h + $headers, $r + $request, $hosts, static fn (): array => $keys ?? [$key], $now);
     check('the example of the standard', $verify(), 'signature-agent.test');
     check('for another site', $verify(r: ['authority' => 'a.example']), null);
@@ -419,9 +429,23 @@ if (function_exists('sodium_crypto_sign_verify_detached')) {
     check('for another purpose', $verify(['input' => str_replace('web-bot-auth', 'other', $headers['input'])]), null);
     check('without its service', $verify(['agent' => '']), null);
 
-    // The newer form, which the room meets as requests.
     $pair = sodium_crypto_sign_keypair();
     $public = ['kty' => 'OKP', 'crv' => 'Ed25519', 'kid' => 'k9', 'x' => SignIn::base64url(sodium_crypto_sign_publickey($pair))];
+
+    // A signature over the scheme and the query too, and a Signature-Agent with a parameter, which RFC 9421 includes in what is signed.
+    $wide = static function (string $path, string $agent, string $line, string $query = '?limit=5') use ($pair, $public): ?string {
+        $params = '("@method" "@scheme" "@authority" "@path" "@query" "signature-agent";key="g");created=1735689600;expires=1735693200;keyid="k9";tag="web-bot-auth"';
+        $base = "\"@method\": GET\n\"@scheme\": https\n\"@authority\": a.example\n\"@path\": /api/items\n\"@query\": $query\n\"signature-agent\";key=\"g\": $line\n\"@signature-params\": $params";
+        return Signature::verify(['input' => "g=$params", 'signature' => 'g=:' . base64_encode(sodium_crypto_sign_detached($base, sodium_crypto_sign_secretkey($pair))) . ':', 'agent' => $agent],
+            ['method' => 'GET', 'scheme' => 'https', 'authority' => 'a.example', 'path' => $path], ['agent.example'], static fn (): array => [$public], 1735689700);
+    };
+    check('scheme and query', $wide('/api/items?limit=5', 'g="https://agent.example"', '"https://agent.example"'), 'agent.example');
+    check('no query', $wide('/api/items', 'g="https://agent.example"', '"https://agent.example"', '?'), 'agent.example');
+    check('a changed query', $wide('/api/items?limit=50', 'g="https://agent.example"', '"https://agent.example"'), null);
+    check('a parameter of the member is signed', $wide('/api/items?limit=5', 'x="https://b.example", g="https://agent.example"; v=1', '"https://agent.example";v=1'), 'agent.example');
+    check('a parameter that was not signed', $wide('/api/items?limit=5', 'g="https://agent.example";v=1', '"https://agent.example"'), null);
+
+    // The newer form, which the room meets as requests.
     $d = new Desk(['visitorPerDay' => 1, 'signedAgents' => ['agent.example']]);
     $d->web['https://agent.example' . Signature::DIRECTORY] = json_encode(['keys' => [$public]]);
     $signed = static function (string $path, string $with = '("@method" "@authority" "@path" "signature-agent";key="s")', string $agent = 'https://agent.example') use ($d, $pair): Reply {

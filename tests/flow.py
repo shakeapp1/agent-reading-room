@@ -4,12 +4,14 @@ python3 tests/flow.py SITE --mail FILE --accept "command {ids}" --secret-item ID
 The room must hold an item titled "Register page 14" with one PNG scan.
 """
 import argparse
+import http.server
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -78,6 +80,8 @@ agent("record", ledger, "--item-url", item["url"], "--file", scan["url"], "--kin
 agent("record", ledger, "--site", args.site, "--item", item["id"], "--kind", "index", "--method", "model", "--tool", "Test Model 1", "--field", "surname=Novak", "--field", "year=1884")
 agent("record", ledger, "--item-url", "https://another-archive.example/7", "--kind", "note", "--method", "human", text="Kept for later")
 check("a reading must name its model", "which model" in agent("record", ledger, "--item-url", item["url"], "--kind", "note", "--method", "model", text="x", ok=False))
+kept = agent("ledger", ledger)["archives"]
+check("the ledger shows each archive", sum(a["readings"] for a in kept.values()) == 3 and kept["https://another-archive.example"] == {"readings": 1, "not_sent": 1}, kept)
 preview = agent("give", ledger, args.site)
 check("the preview counts only this archive", preview["to_give"] == 2, preview)
 check("the preview sends nothing", agent("status", args.site)["waiting"] == 0)
@@ -86,6 +90,32 @@ sent = agent("give", ledger, args.site, "--license", "CC0-1.0", "--approved-by-u
 check("both are sent", sent["status"] == {"waiting": 2} and not sent["refused"], sent)
 check("nothing is sent twice", agent("give", ledger, args.site)["to_give"] == 0)
 check("waiting texts are not public", agent("search", args.site, "Zdenka")["texts"] == [])
+
+local = agent("ledger", ledger, "--words", "NOVAK 1884")
+check("the ledger finds a page that was read, also in its fields", {m["kind"]: m["sent"] for m in local["matches"]} == {"transcription": True, "index": True}, local)
+check("and knows what is not sent yet", sum(a["not_sent"] for a in local["archives"].values()) == 1, local)
+
+
+class Elsewhere(http.server.BaseHTTPRequestHandler):
+    """Pages that lead to the room in other ways."""
+
+    def do_GET(self):
+        body = {"/link": f'<link rel="service-desc" href="/other.json"><a rel="service-desc nofollow" href="{info["api"]}">For agents</a>', "/other.json": '{"openapi": "3.1.0"}', "/header": "<p>Hello"}.get(self.path)
+        self.send_response(200 if body else 404)
+        if self.path == "/header":
+            self.send_header("Link", f'</style.css>; rel="preload", <{info["api"]}>; rel="service-desc"')
+        self.end_headers()
+        self.wfile.write((body or "").encode())
+
+    def log_message(self, *_):
+        pass
+
+
+elsewhere = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Elsewhere)
+threading.Thread(target=elsewhere.serve_forever, daemon=True).start()
+for path in ("/link", "/header"):
+    check(f"a room is found from a page ({path})", agent("info", f"http://127.0.0.1:{elsewhere.server_port}{path}")["api"] == info["api"])
+elsewhere.shutdown()
 
 mine = agent("status", args.site, "--mine")["contributions"]
 subprocess.run(args.accept.replace("{ids}", " ".join(str(c["id"]) for c in mine)), shell=True, check=True, timeout=100)
@@ -115,9 +145,16 @@ calls = [{"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-0
 run = subprocess.run([sys.executable, str(tool), "mcp"], input="".join(json.dumps({"jsonrpc": "2.0", **c}) + "\n" for c in calls), capture_output=True, text=True, env=env, timeout=100)
 answers = {a["id"]: a for a in map(json.loads, run.stdout.splitlines())}
 check("MCP: one answer for each call", sorted(answers) == [1, 2, 3, 4, 5], run.stdout + run.stderr)
-check("MCP: tools", len(answers[2]["result"]["tools"]) == 11)
+check("MCP: tools", len(answers[2]["result"]["tools"]) == 12)
 check("MCP: search", "Zdenka" in answers[3]["result"]["content"][0]["text"])
 check("MCP: approval must be true, not a word", "Nothing was sent" in answers[4]["result"]["content"][0]["text"], answers[4])
 check("MCP: missing arguments are an error", answers[5]["result"]["isError"])
+
+root = tool.parent.parent
+kept = {name: json.loads((root / name).read_text("utf-8")) for name in ("agent/.claude-plugin/plugin.json", "skill/.claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", "gemini-extension.json", "mcp_config.json")}
+check("one version everywhere", {k["version"] for k in kept.values() if "version" in k} == {answers[1]["result"]["serverInfo"]["version"]}, kept)
+starts = [kept[name]["mcpServers"]["reading-room"]["args"][0].split("}")[1] for name in ("gemini-extension.json", "mcp_config.json")]
+check("Gemini and Antigravity start the same file", [(root / s.lstrip("/")).resolve() for s in starts] == [tool, tool], starts)
+check("their skill is the same", (root / "skills/agent-reading-room/SKILL.md").read_bytes() == (root / "agent/skills/agent-reading-room/SKILL.md").read_bytes())
 
 sys.exit(f"{len(failures)} failed" if failures else 0)

@@ -9,7 +9,7 @@ namespace ReadingRoom;
  */
 final class Room
 {
-    public const VERSION = '0.2.1';
+    public const VERSION = '0.3.0';
     public const PROTOCOL = 'agent-reading-room/0.1';
     public const DOCS = 'https://github.com/shakeapp1/agent-reading-room/blob/main/docs/protocol.md';
     public const MAX_BATCH = 50;
@@ -164,7 +164,7 @@ final class Room
             return '';
         }
         $url = parse_url($this->settings->apiUrl);
-        $request = ['method' => $method, 'authority' => strtolower($url['host'] ?? '') . (isset($url['port']) ? ":{$url['port']}" : ''), 'path' => $client['uri'] ?? ''];
+        $request = ['method' => $method, 'scheme' => strtolower($url['scheme'] ?? 'https'), 'authority' => strtolower($url['host'] ?? '') . (isset($url['port']) ? ":{$url['port']}" : ''), 'path' => $client['uri'] ?? ''];
         $keys = fn (string $host, bool $newer): array => (array) ($this->kept("https://$host" . Signature::DIRECTORY, $newer)['keys'] ?? []);
         return Signature::verify($headers, $request, $this->settings->signedAgents, $keys, $this->now()) ?? '';
     }
@@ -253,7 +253,7 @@ final class Room
             'card' => $id,
             'status' => $confirm ? 'unconfirmed' : 'active',
             'next' => $confirm ? 'The person who runs the agent opens the link that was sent to them. Then the card works.' : null,
-            'signed_in_as' => $person === null ? null : $operator,
+            'signed_in_as' => $person === null ? null : ($operator !== '' ? $operator : $contact),
             'token' => $token,
             'use' => 'Send it in the `Reader-Card` header. It is shown once, so keep it for the next visits.',
         ]);

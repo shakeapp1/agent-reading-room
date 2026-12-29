@@ -8,6 +8,7 @@ import argparse
 import base64
 import hashlib
 import hmac
+import html
 import http.client
 import http.server
 import json
@@ -25,7 +26,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 HOME = Path(os.environ.get("READING_ROOM_HOME") or Path.home() / ".agent-reading-room")
 KINDS = ["transcription", "translation", "index", "description", "note"]
 METHODS = ["model", "ocr", "human", "mixed"]
@@ -77,7 +78,7 @@ def check_url(url):
     raise RoomError(f"Only https addresses are used, not {url}")
 
 
-def request(url, method="GET", body=None, card=None, raw=False):
+def request(url, method="GET", body=None, card=None, raw=False, with_headers=False):
     headers = {"User-Agent": f"agent-reading-room/{VERSION}", "Accept": "*/*" if raw else "application/json"}
     if card:
         headers["Reader-Card"] = card
@@ -90,7 +91,8 @@ def request(url, method="GET", body=None, card=None, raw=False):
         try:
             with OPENER.open(req, timeout=60) as res:
                 content = res.read()
-                return content if raw else json.loads(content)
+                answer = content if raw else json.loads(content)
+                return (answer, res.headers) if with_headers else answer
         except urllib.error.HTTPError as e:
             wait = int(e.headers.get("Retry-After") or 0) if (e.headers.get("Retry-After") or "0").isdigit() else 0
             text = e.read().decode("utf-8", "replace")
@@ -125,15 +127,22 @@ def room(site):
         if isinstance(found, dict) and str(found.get("protocol", "")).startswith("agent-reading-room/"):
             return found
     try:
-        page = request(site, raw=True).decode("utf-8", "replace")
+        page, headers = request(site, raw=True, with_headers=True)
     except RoomError:
-        page = ""
-    for tag in re.findall(r"<link\b[^>]*>", page, re.I):
-        href = re.search(r'href=["\']([^"\']+)', tag, re.I)
-        if "service-desc" in tag and href:
-            found = request(urllib.parse.urljoin(site, href.group(1).replace("&amp;", "&")))
-            if str(found.get("protocol", "")).startswith("agent-reading-room/"):
-                return found
+        page, headers = b"", None
+    # A site may have other descriptions too, so each link is tried until one is a room.
+    links = [m.group(1) for line in (headers.get_all("Link") or [] if headers else []) for m in re.finditer(r'<([^>]+)>[^<]*?\brel="?[^"<]*\bservice-desc\b', line, re.I)]
+    for tag in re.findall(r"<(?:link|a)\b[^>]*>", page.decode("utf-8", "replace"), re.I):
+        href = re.search(r'\bhref\s*=\s*["\']([^"\']+)', tag, re.I)
+        if href and re.search(r'\brel\s*=\s*["\'][^"\']*\bservice-desc\b', tag, re.I):
+            links.append(html.unescape(href.group(1)))
+    for link in dict.fromkeys(urllib.parse.urljoin(site, u) for u in links):
+        try:
+            found = request(link)
+        except (RoomError, ValueError):
+            continue
+        if isinstance(found, dict) and str(found.get("protocol", "")).startswith("agent-reading-room/"):
+            return found
     raise RoomError(f"{root} has no reading room. Keep the transcriptions in the ledger: they can be given when it opens one.")
 
 
@@ -363,6 +372,36 @@ def mark(entry):
     return hashlib.sha256(json.dumps(to_send(entry), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+def inspect_ledger(ledger, words=None, site=None, check_rooms=False):
+    """Shows what the ledger holds for each archive, and searches it. Only check_rooms opens a connection."""
+    path = Path(ledger).expanduser()
+    if not path.exists():
+        raise RoomError(f"There is no ledger at {path}")
+    sent = {r["mark"] for r in read_lines(path.with_name(path.name + ".sent"))}
+    only = origin(site if "://" in site else "https://" + site) if site else None
+    wanted = (words or "").casefold().split()
+    archives, addresses, matches = {}, {}, []
+    for key, entry in {mark(e): e for e in read_lines(path)}.items():
+        place = origin(entry.get("site") or entry.get("item_url") or "")
+        if only not in (None, place):
+            continue
+        name = "{}://{}".format(*place)
+        archive = archives.setdefault(name, {"readings": 0, "not_sent": 0})
+        addresses.setdefault(name, entry.get("site") or name)
+        archive["readings"] += 1
+        archive["not_sent"] += key not in sent
+        inside = " ".join(str(v) for v in [*(entry.get(k, "") for k in ("text", "unclear", "item", "item_url")), *(x for pair in (entry.get("fields") or {}).items() for x in pair)]).casefold()
+        if wanted and all(w in inside for w in wanted):
+            matches.append({**to_send(entry), "site": name, "sent": key in sent})
+    if check_rooms:
+        for name, archive in archives.items():
+            try:
+                archive["reading_room"] = room(addresses[name])["api"]
+            except RoomError:
+                archive["reading_room"] = None
+    return {"archives": archives, **({"found": len(matches), "matches": matches[:50]} if wanted else {})}
+
+
 def give(ledger, site, license_=None, send=False, sign_in_with=None):
     """Shows what the ledger holds for a site, and sends it only when `send` is true."""
     path = Path(ledger).expanduser()
@@ -539,6 +578,9 @@ TOOLS = {
                         "lang": text("Language code of the text"), "text": text("Exactly what is written, line by line"), "fields": {"type": "object", "description": "For kind index: names and values from the record", "additionalProperties": {"type": "string"}},
                         "method": text("Who read it", enum=METHODS), "tool": text("Needed unless a person read it: the exact model or program, with its version, such as claude-opus-5-6. Write what you really are, and only the name if you do not know the version"), "unclear": text("What could not be read, and where"), "source_url": text("Public source, if this did not come from the scan itself")},
                        ["ledger", "kind", "method"]),
+    "inspect_ledger": (inspect_ledger, "See what the local ledger holds for each archive, and search the pages that were already read in this project. Do this before you open a scan again.",
+                       {"ledger": LEDGER, "words": text("Words to look for in the readings"), "site": text("Only this archive"),
+                        "check_rooms": {"type": "boolean", "description": "Also ask each of these archives whether it has a reading room by now"}}, ["ledger"]),
     "give_readings": (lambda ledger, site, license=None, approved_by_user=False, sign_in_with=None: give(ledger, site, license, approved_by_user is True, sign_in_with),
                       "Give the readings in the ledger to the archive. Without approved_by_user it only shows what would be sent. Set it only after the user said yes to sending these readings to this archive under this license.",
                       {"ledger": LEDGER, "site": SITE, "license": text("License the user chose, such as CC0-1.0"), "approved_by_user": {"type": "boolean"},
@@ -628,6 +670,10 @@ def main():
     c.add_argument("--kind", choices=KINDS, required=True)
     c.add_argument("--method", choices=METHODS, required=True)
     c.add_argument("--field", action="append", default=[], metavar="NAME=VALUE", help="for kind index; can be repeated")
+    c = add("ledger", "see what the ledger holds for each archive, or search it", "ledger")
+    c.add_argument("--words")
+    c.add_argument("--site")
+    c.add_argument("--check-rooms", action="store_true", help="ask each archive in it whether it has a reading room by now")
     c = add("give", "show what the ledger holds for a site, or send it", "ledger", "site")
     c.add_argument("--license")
     c.add_argument("--approved-by-user", action="store_true", help="send it: the user approved")
@@ -648,7 +694,7 @@ def main():
         elif command == "give":
             answer = give(args["ledger"], args["site"], args["license"], args["approved_by_user"], args["sign_in_with"])
         else:
-            answer = {"info": room, "card": get_card, "close-card": close_card, "items": find_items, "item": read_item, "search": search, "pages": read_pages, "file": get_file, "status": status}[command](**args)
+            answer = {"info": room, "card": get_card, "close-card": close_card, "items": find_items, "item": read_item, "search": search, "pages": read_pages, "file": get_file, "ledger": inspect_ledger, "status": status}[command](**args)
         print(json.dumps(answer, ensure_ascii=False, indent=1))
     except RoomError as e:
         sys.exit(f"{e}")

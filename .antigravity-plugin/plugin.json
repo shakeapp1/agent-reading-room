@@ -1,0 +1,25 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "agent-reading-room",
+  "displayName": "Agent Reading Room",
+  "version": "0.3.0",
+  "description": "Keep every page that your agent transcribes from an archive, and give the work back to archives that want it, in return for easier access.",
+  "logo": "skill/.claude-plugin/icon.png",
+  "suggestedPrompts": [
+    "Check whether an archive's site has a reading room",
+    "Show which of my transcriptions can be given back to archives"
+  ],
+  "author": {
+    "name": "shakeapp1"
+  },
+  "homepage": "https://github.com/shakeapp1/agent-reading-room",
+  "repository": "https://github.com/shakeapp1/agent-reading-room",
+  "license": "MIT",
+  "keywords": [
+    "archives",
+    "transcription",
+    "genealogy",
+    "history",
+    "libraries"
+  ]
+}

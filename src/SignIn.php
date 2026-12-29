@@ -121,7 +121,9 @@ final class SignIn
                 return null;
             }
         }
-        return ($about['issuer'] ?? '') === $with['issuer'] ? $with + ['about' => $about] : null;
+        // Some providers write their address with a slash at the end, and people leave it out.
+        $same = is_string($about['issuer'] ?? null) && rtrim($about['issuer'], '/') === rtrim($with['issuer'], '/');
+        return $same ? ['issuer' => $about['issuer'], 'about' => $about] + $with : null;
     }
 
     /** The claims of an ID token, or null when any check fails. */
@@ -152,7 +154,8 @@ final class SignIn
         }
         $for = (array) ($claims['aud'] ?? []);
         $good = $signed
-            && ($claims['iss'] ?? '') === $with['issuer']
+            // Google may leave out https:// here.
+            && in_array($claims['iss'] ?? '', [$with['issuer'], ...($with['issuer'] === self::PROVIDERS['google']['issuer'] ? ['accounts.google.com'] : [])], true)
             && $for === [$with['client']]
             && (int) ($claims['exp'] ?? 0) > $now
             && (int) ($claims['nbf'] ?? 0) <= $now + 60

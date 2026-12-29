@@ -14,7 +14,7 @@ final class Signature
 
     /**
      * @param array{input: string, signature: string, agent: string} $headers Signature-Input, Signature and Signature-Agent
-     * @param array{method: string, authority: string, path: string} $request
+     * @param array{method: string, scheme: string, authority: string, path: string} $request
      * @param list<string> $hosts services the archive recognises. No other address is ever contacted.
      * @param \Closure(string $host, bool $again): list<array> $keys the public keys of a service
      * @return ?string host of the service, or null when there is no valid signature
@@ -36,7 +36,7 @@ final class Signature
                 || $created > $now + 60 || $expires <= $now || $expires - $created > 90000 || ($params['keyid'] ?? '') === '') {
                 continue;
             }
-            $service = self::member($headers['agent'], $label);
+            $service = trim(explode('"', self::member($headers['agent'], $label))[1] ?? '');
             $host = strtolower((string) parse_url($service, PHP_URL_HOST));
             $path = (string) parse_url($service, PHP_URL_PATH);
             if (!str_starts_with($service, 'https://') || !in_array($host, $hosts, true) || !in_array($path, ['', '/', self::DIRECTORY], true)) {
@@ -68,12 +68,14 @@ final class Signature
         foreach ($parts as [$id, $name, $with]) {
             $value = match (true) {
                 $name === 'signature-agent' && $with === '' => trim($agent),
-                $name === 'signature-agent' && $with === ";key=\"$label\"" => '"' . self::member($agent, $label) . '"',
+                $name === 'signature-agent' && $with === ";key=\"$label\"" => self::member($agent, $label),
                 $with !== '' => null,
                 $name === '@authority' => $request['authority'],
                 $name === '@method' => $request['method'],
+                $name === '@scheme' => $request['scheme'],
+                $name === '@query' => '?' . (explode('?', $request['path'], 2)[1] ?? ''),
                 $name === '@path' => explode('?', $request['path'])[0],
-                $name === '@target-uri' => "https://{$request['authority']}{$request['path']}",
+                $name === '@target-uri' => "{$request['scheme']}://{$request['authority']}{$request['path']}",
                 default => null,
             };
             if ($value === null || in_array($id, $names, true)) {
@@ -86,12 +88,13 @@ final class Signature
         return (str_contains($names, '"@authority"') || str_contains($names, '"@target-uri"')) && str_contains($names, '"signature-agent"') ? $base : null;
     }
 
-    /** One address from Signature-Agent, which is a dictionary, or in older versions one string. */
+    /** One quoted address from Signature-Agent, with its parameters, which are signed too. It is a dictionary, or in older versions one string. */
     private static function member(string $agent, string $label): string
     {
         $agent = trim($agent);
-        $pattern = str_starts_with($agent, '"') ? '/^"([^"]*)"$/' : '/(?:^|,)\s*' . preg_quote($label, '/') . '="([^"]*)"\s*(?:,|$)/';
-        return preg_match($pattern, $agent, $m) === 1 ? $m[1] : '';
+        $value = '("[^"]*"(?:\s*;\s*[a-z*][\w.*-]*(?:=(?:"[^"]*"|[^\s;,"]+))?)*)';
+        $pattern = str_starts_with($agent, '"') ? "/^$value$/" : '/(?:^|,)\s*' . preg_quote($label, '/') . "=$value\\s*(?:,|$)/";
+        return preg_match($pattern, $agent, $m) === 1 ? (string) preg_replace('/\s*;\s*/', ';', $m[1]) : '';
     }
 
     private static function matches(mixed $key, string $id, int $now): bool

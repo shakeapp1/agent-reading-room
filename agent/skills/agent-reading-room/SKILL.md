@@ -8,14 +8,16 @@ description: Use when reading, transcribing or searching documents on an archive
 Archives carry a heavy load from agents, and much of what agents read there is thrown away. An archive with an
 Agent Reading Room offers a steady way in, and accepts transcriptions in return for more reading.
 
-The tools are in the `reading-room` MCP server. Without MCP, run `reading_room.py` in this plugin's folder: the
-commands are `info`, `card`, `close-card`, `search`, `items`, `item`, `pages`, `file`, `record`, `give`, `status`.
+The tools are in the `reading-room` MCP server. Without MCP, run `reading_room.py`, which is in this plugin's
+folder or in its `agent` folder: the commands are `info`, `card`, `close-card`, `search`, `items`, `item`, `pages`, `file`,
+`record`, `ledger`, `give`, `status`.
 
 ## While reading any archive
 
 1. Look once for a reading room on the site (`reading_room`). If there is one, read through it and not through
    the public pages. If there is none, follow the site's own rules. Never work around a block, a login or a human check.
-2. Search the existing texts first (`search_archive_texts`). A page that was already read does not need its scan opened.
+2. Search the existing texts first: what this project already read (`inspect_ledger`), and what the archive has
+   (`search_archive_texts`). A page that was already read does not need its scan opened.
 3. For more than a few pages, use `read_archive_pages`. It returns the texts that exist and saves only the missing scans, one
    at a time. Never open many scans at once, with subagents or in parallel: that is what takes archives down.
 4. After each page you transcribe, call `record_reading`, also on sites without a reading room. Use one ledger for

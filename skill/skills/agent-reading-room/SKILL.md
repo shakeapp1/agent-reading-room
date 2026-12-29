@@ -25,6 +25,8 @@ at its end, and the query with `&`.
 
 ## 2. Search before you open scans
 
+Look first in `archive-readings.jsonl` (step 4), if the project has one: the page may already be there. Then ask the room.
+
 | Request | Answer |
 | --- | --- |
 | `GET {api}/search?q=WORDS` | Texts that hold all the words, and matching items |
