@@ -20,7 +20,7 @@ Agent Reading Room lets an archive receive that work. It is an add-on for **any 
 
 **[Open the demo](https://playground.wordpress.net/?blueprint-url=https://raw.githubusercontent.com/shakeapp1/agent-reading-room/main/demo/blueprint.json)**. In a made-up archive, three short steps
 lead you: check a page that an agent read, publish it, and find it by searching. It is in English and in Hebrew, and runs inside your browser:
-nothing to install, no account, and nothing you do there is saved. It takes a minute to start.
+nothing to install, no account, and what you do there stays with you. It takes a minute to start.
 
 ## For archives
 

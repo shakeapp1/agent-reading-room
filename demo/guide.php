@@ -17,7 +17,7 @@ const WORDS = [
         'dir' => 'rtl', 'other' => 'English', 'made up' => 'ארכיון מומצא, להדגמה',
         'archive' => 'ארכיון העיירה ליפובה (הדגמה)', 'register' => 'פנקס לידות 1884, עמוד 14', 'news' => 'קול ליפובה, אייר תרפ״א', 'agent' => 'סוכן לחקר משפחה',
         'title' => 'סוכן קרא אצלכם עמוד. מה קורה אחר כך?',
-        'lede' => 'זה ארכיון מומצא. בשלושה צעדים קצרים תבדקו עמוד שסוכן בינה מלאכותית תמלל, תפרסמו אותו, ותמצאו אותו בחיפוש. אפשר ללחוץ על הכול, ושום דבר לא נשמר.',
+        'lede' => 'זה ארכיון מומצא. בשלושה צעדים קצרים תבדקו עמוד שסוכן בינה מלאכותית תמלל, תפרסמו אותו, ותמצאו אותו בחיפוש. אפשר ללחוץ על הכול: זה קורה רק בדפדפן שלכם.',
         'start' => 'להתחיל בבדיקת העמוד',
         'steps' => [
             ['הסוכן מוסר', 'הסוכן קרא את הפנקס בשביל מישהו שחוקר את משפחתו. הוא מסר לארכיון את הטקסט, וכתב איזה מודל הוא.'],
@@ -46,7 +46,7 @@ const WORDS = [
         'dir' => 'ltr', 'other' => 'עברית', 'made up' => 'A made-up archive, for this demo',
         'archive' => 'Lipova Town Archive (demo)', 'register' => 'Birth register 1884, page 14', 'news' => 'The Lipova Voice, May 1921', 'agent' => 'Family research agent',
         'title' => 'An agent read a page in your archive. What happens next?',
-        'lede' => 'This is a made-up archive. In three short steps you check a page that an AI agent transcribed, publish it, and find it by searching. You can click on everything, and nothing is saved.',
+        'lede' => 'This is a made-up archive. In three short steps you check a page that an AI agent transcribed, publish it, and find it by searching. You can click on everything: it all stays in your browser.',
         'start' => 'Start by checking the page',
         'steps' => [
             ['The agent gives', 'It read the register for someone who studies their family. It gave the archive the text, and said which model it is.'],

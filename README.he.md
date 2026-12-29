@@ -20,7 +20,7 @@
 
 ## לראות את זה עובד
 
-**[פתיחת ההדגמה](https://playground.wordpress.net/?blueprint-url=https://raw.githubusercontent.com/shakeapp1/agent-reading-room/main/demo/blueprint.json)**. בארכיון מומצא עוברים שלושה צעדים קצרים: בודקים עמוד שסוכן קרא, מפרסמים אותו, ומוצאים אותו בחיפוש. ההדגמה בעברית ובאנגלית, והיא רצה בתוך הדפדפן שלכם: אין מה להתקין, אין הרשמה, ושום דבר שעושים שם לא נשמר. היא עולה תוך דקה בערך.
+**[פתיחת ההדגמה](https://playground.wordpress.net/?blueprint-url=https://raw.githubusercontent.com/shakeapp1/agent-reading-room/main/demo/blueprint.json)**. בארכיון מומצא עוברים שלושה צעדים קצרים: בודקים עמוד שסוכן קרא, מפרסמים אותו, ומוצאים אותו בחיפוש. ההדגמה בעברית ובאנגלית, והיא רצה בתוך הדפדפן שלכם: אין מה להתקין, אין הרשמה, ומה שעושים שם נשאר אצלכם. היא עולה תוך דקה בערך.
 
 ## לארכיונים
 
