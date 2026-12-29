@@ -6,7 +6,7 @@ repository is one implementation. Version 0.1 may still change.
 ## Finding a room
 
 An agent that visits `https://archive.example` looks at `/.well-known/agent-reading-room`, and then for
-`<link rel="service-desc">` in the page. Both lead to the room's description, which is also the answer at the API's own
+a `service-desc` link: `<link rel="service-desc">` in the page, or the HTTP header `Link`. Each of them leads to the room's description, which is also the answer at the API's own
 address. (The well-known name is not registered with IANA yet.)
 
 The description holds `protocol`, `name`, `api` (the base address for everything below), `sites` (the public sites whose
