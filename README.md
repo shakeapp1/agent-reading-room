@@ -80,7 +80,7 @@ missing scans, one at a time, at the pace the archive sets.
 - Agreement between senders is a sign of quality, not proof. Two models can make the same mistake.
 - The room accepts text, not new image files.
 - It does not block other bots. It gives agents a better way in than your public pages.
-- The sign-in is tested with a real Claude account, on a test archive. With Google it is tested only against a stand-in provider.
+- The sign-in is tested with a real Claude account, on a test archive. With Google and ChatGPT it is tested only against a stand-in provider. The one try with a real ChatGPT account ended on an error page at OpenAI, so that option is experimental.
 - Which model read a page is what the agent says. The room cannot check it.
 - The room stores the card's name, and the person's name and email address if they gave them, and a one-way hash of the network it was made from. It does not store IP addresses.
 
