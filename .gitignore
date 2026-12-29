@@ -1,0 +1,6 @@
+config.php
+build/
+*.sqlite
+*.sqlite.key
+.DS_Store
+__pycache__/

@@ -1,0 +1,61 @@
+name: tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  room:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1', '8.4']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_sqlite, simplexml, mbstring
+          ini-values: error_reporting=-1, display_errors=stderr
+      - run: git ls-files '*.php' | xargs -n1 php -l > /dev/null
+      - run: php tests/run.php
+      - run: tests/import.sh
+      - run: tests/standalone.sh
+  wordpress:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { wordpress: latest, php: '8.3' }
+          - { wordpress: '6.5', php: '8.1' }
+    services:
+      mysql:
+        image: mysql:8.4
+        env: { MYSQL_ROOT_PASSWORD: root, MYSQL_DATABASE: wordpress }
+        ports: ['3306:3306']
+        options: --health-cmd "mysqladmin ping -proot" --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mysqli, gd
+          tools: wp-cli
+      - run: tests/build.sh
+      - run: tests/wordpress.sh "$RUNNER_TEMP/site" ${{ matrix.wordpress }}
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -q -f standalone/Dockerfile -t agent-reading-room .
+      - name: The room answers from the image
+        run: |
+          mkdir data
+          printf 'id,title,url,file\n1,Register,https://town.example/1,https://town.example/1.jpg\n' > data/catalog.csv
+          echo "<?php return ['name' => 'Town', 'apiUrl' => 'http://127.0.0.1:8080/reading-room/index.php', 'catalog' => '/data/catalog.csv', 'database' => '/data/room.sqlite'];" > data/config.php
+          sudo chown -R 33 data
+          docker run -d --name room -p 8080:80 -v "$PWD/data:/data" agent-reading-room
+          sleep 3
+          python3 agent/reading_room.py items http://127.0.0.1:8080/reading-room/index.php | grep '"Register"' || { docker logs room; exit 1; }

@@ -1,0 +1,104 @@
+<?php
+declare(strict_types=1);
+
+namespace ReadingRoom;
+
+/**
+ * The few database calls the room needs. SQL uses `?` placeholders and `{name}` for table names.
+ */
+abstract class Db
+{
+    /** @return list<array<string,mixed>> */
+    abstract public function rows(string $sql, array $args = []): array;
+
+    /** Runs a statement and returns the number of rows it changed. */
+    abstract public function run(string $sql, array $args = []): int;
+
+    abstract public function insert(string $table, array $values): int;
+
+    /** Adds to a usage counter in one atomic statement and returns the new value. */
+    abstract public function bump(string $bucket, string $period, int $by = 1): int;
+
+    abstract protected function autoId(): string;
+
+    abstract protected function tableSuffix(): string;
+
+    public function row(string $sql, array $args = []): ?array
+    {
+        return $this->rows($sql, $args)[0] ?? null;
+    }
+
+    public function count(string $sql, array $args = []): int
+    {
+        $row = $this->row($sql, $args);
+        return $row ? (int) reset($row) : 0;
+    }
+
+    /** @return list<string> */
+    public function schema(): array
+    {
+        $id = $this->autoId();
+        $end = $this->tableSuffix();
+        return [
+            "CREATE TABLE {cards} (
+                id $id,
+                token_hash char(64) NOT NULL,
+                name varchar(120) NOT NULL,
+                operator varchar(200) NOT NULL,
+                contact varchar(200) NOT NULL,
+                origin char(32) NOT NULL,
+                status varchar(12) NOT NULL,
+                confirm_hash varchar(64) NOT NULL,
+                trusted int NOT NULL,
+                credits bigint NOT NULL,
+                accepted int NOT NULL,
+                rejected int NOT NULL,
+                created_at varchar(20) NOT NULL
+            ) $end",
+            "CREATE UNIQUE INDEX {cards}_token ON {cards} (token_hash)",
+            "CREATE TABLE {contributions} (
+                id $id,
+                card_id bigint NOT NULL,
+                item_id varchar(120) NOT NULL,
+                file_id varchar(120) NOT NULL,
+                page int NOT NULL,
+                region varchar(60) NOT NULL,
+                kind varchar(20) NOT NULL,
+                lang varchar(35) NOT NULL,
+                body longtext NOT NULL,
+                fields longtext NOT NULL,
+                method varchar(20) NOT NULL,
+                tool varchar(120) NOT NULL,
+                unclear text NOT NULL,
+                source_url text NOT NULL,
+                license varchar(20) NOT NULL,
+                body_hash char(64) NOT NULL,
+                status varchar(10) NOT NULL,
+                basis varchar(10) NOT NULL,
+                agreed int NOT NULL,
+                spot_check int NOT NULL,
+                reason text NOT NULL,
+                created_at varchar(20) NOT NULL,
+                reviewed_at varchar(20) NOT NULL,
+                reviewed_by varchar(120) NOT NULL
+            ) $end",
+            "CREATE INDEX {contributions}_item ON {contributions} (item_id, status)",
+            "CREATE INDEX {contributions}_card ON {contributions} (card_id, status)",
+            "CREATE INDEX {contributions}_status ON {contributions} (status, id)",
+            "CREATE UNIQUE INDEX {contributions}_once ON {contributions} (card_id, body_hash)",
+            "CREATE TABLE {usage} (
+                bucket varchar(80) NOT NULL,
+                period varchar(20) NOT NULL,
+                n int NOT NULL,
+                PRIMARY KEY (bucket, period)
+            ) $end",
+        ];
+    }
+
+    public function install(): void
+    {
+        foreach ($this->schema() as $sql) {
+            $this->run($sql);
+        }
+    }
+}

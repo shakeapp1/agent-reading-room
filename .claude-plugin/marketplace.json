@@ -1,0 +1,12 @@
+{
+  "name": "agent-reading-room",
+  "owner": { "name": "shakeapp1" },
+  "metadata": { "description": "Agents that read archives give their transcriptions back" },
+  "plugins": [
+    {
+      "name": "agent-reading-room",
+      "source": "./agent",
+      "description": "Keep what your agent transcribes from archives, and give it back"
+    }
+  ]
+}

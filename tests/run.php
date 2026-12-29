@@ -1,0 +1,304 @@
+<?php
+declare(strict_types=1);
+
+// Tests of the room itself, on SQLite in memory. Run: php tests/run.php
+
+namespace ReadingRoom;
+
+require dirname(__DIR__) . '/src/autoload.php';
+
+final class ShelfCatalog implements Catalog
+{
+    public array $items = [];
+
+    public function items(?string $after, int $limit, string $search, string $updatedSince): array
+    {
+        $all = array_values(array_filter($this->items, static fn (array $i): bool => (int) $i['id'] > (int) $after && ($search === '' || str_contains($i['title'], $search))));
+        $page = array_slice($all, 0, $limit);
+        return ['items' => $page, 'next' => count($all) > $limit ? end($page)['id'] : null];
+    }
+
+    public function item(string $id): ?array
+    {
+        return $this->items[$id] ?? null;
+    }
+
+    public function findByUrl(string $url): ?array
+    {
+        foreach ($this->items as $item) {
+            if ($item['url'] === $url) {
+                return $item;
+            }
+        }
+        return null;
+    }
+
+    public function locate(string $fileId): ?array
+    {
+        return $fileId === '1-a' ? ['path' => __FILE__, 'mime' => 'image/png'] : null;
+    }
+}
+
+$passed = 0;
+$failed = 0;
+function check(string $what, mixed $got, mixed $want = true): void
+{
+    global $passed, $failed;
+    if ($got === $want) {
+        $passed++;
+        return;
+    }
+    $failed++;
+    echo "FAILED: $what\n  got  " . json_encode($got, JSON_UNESCAPED_UNICODE) . "\n  want " . json_encode($want, JSON_UNESCAPED_UNICODE) . "\n";
+}
+
+final class Desk
+{
+    public Room $room;
+    public PdoDb $db;
+    public array $mail = [];
+
+    public function __construct(array $settings = [])
+    {
+        $this->db = new PdoDb(new \PDO('sqlite::memory:'));
+        $this->db->install();
+        $shelf = new ShelfCatalog();
+        for ($i = 1; $i <= 30; $i++) {
+            $shelf->items["$i"] = ['id' => "$i", 'title' => "Register $i", 'url' => "https://a.example/$i", 'description' => '', 'date' => '1884', 'updated' => '', 'files' => [
+                ['id' => "$i-a", 'title' => 'scan', 'mime' => 'image/png', 'url' => "https://a.example/$i.png", 'text' => $i === 2 ? 'Bom 3 Mareh 1884 Emil Novah' : ''],
+            ]];
+        }
+        $shelf->items['3']['files'][] = ['id' => '3-b', 'title' => 'back', 'mime' => 'image/png', 'url' => 'https://a.example/3b.png', 'text' => ''];
+        $s = Settings::from($settings + ['name' => 'Test', 'apiUrl' => 'https://a.example/api', 'secret' => 'x', 'spotCheck' => 1000000, 'cardsPerDay' => 100]);
+        $this->room = new Room($this->db, $shelf, $s, function (string $to, string $code): bool {
+            $this->mail[$to] = $code;
+            return $to !== 'fails@example.org';
+        });
+        $this->room->clock = gmmktime(10, 0, 0, 6, 1, 2026);
+    }
+
+    public function call(string $method, string $path, ?string $card = null, array $query = [], ?array $body = null, string $ip = '192.0.2.1', string $etag = ''): Reply
+    {
+        $this->room->clock += 60; // A minute apart, unless a test sets the clock.
+        return $this->room->handle($method, $path, $query, $body === null ? '' : json_encode($body), ['card' => $card ?? '', 'ip' => $ip, 'etag' => $etag]);
+    }
+
+    public function card(string $ip = '192.0.2.1'): string
+    {
+        return $this->call('POST', 'cards', body: ['name' => "Agent $ip"], ip: $ip)->body['token'];
+    }
+
+    public function send(string $card, array ...$entries): array
+    {
+        $entries = array_map(static fn (array $e): array => $e + ['item' => '1', 'kind' => 'transcription', 'lang' => 'en', 'method' => 'model', 'license' => 'CC0-1.0', 'text' => 'Born 3 March 1884 Emil Novak'], $entries);
+        return $this->call('POST', 'contributions', $card, body: ['sharing_approved' => true, 'contributions' => $entries])->body['results'];
+    }
+}
+
+// --- The room describes itself
+$d = new Desk();
+$m = $d->call('GET', '')->body;
+check('protocol', $m['protocol'], 'agent-reading-room/0.1');
+check('unknown address', $d->call('GET', 'nothing')->status, 404);
+check('unknown card', $d->call('GET', 'items', 'arr_wrong')->status, 401);
+
+// --- Reading and limits
+$d = new Desk(['visitorPerDay' => 3, 'readerPerDay' => 2, 'visitorPerMinute' => 2]);
+check('visitor reads', $d->call('GET', 'items')->status, 200);
+check('visitor page size', count($d->call('GET', 'items')->body['items']), 20);
+check('reads left', $d->call('GET', 'items/1')->headers['Reads-Left-Today'], '0');
+$over = $d->call('GET', 'items');
+check('daily limit', $over->status, 429);
+check('limit says how to read more', isset($over->body['read_more']['contribute'], $over->headers['Retry-After']));
+check('another address is counted apart', $d->call('GET', 'items', ip: '192.0.2.9')->status, 200);
+$v6 = new Desk(['visitorPerDay' => 1]);
+$v6->call('GET', 'items', ip: '2001:db8:1:2::1');
+check('one IPv6 network is one visitor', $v6->call('GET', 'items', ip: '2001:db8:1:2:ffff::9')->status, 429);
+check('other IPv6 network is another', $v6->call('GET', 'items', ip: '2001:db8:1:3::1')->status, 200);
+$fast = new Desk(['visitorPerMinute' => 2]);
+$codes = [];
+foreach ([1, 2, 3] as $_) {
+    $codes[] = $fast->room->handle('GET', 'items', [], '', ['ip' => '192.0.2.1'])->status;
+}
+check('minute limit', $codes, [200, 200, 429]);
+
+// --- Cards
+$d = new Desk(['cardsPerDay' => 2]);
+check('card needs a name', $d->call('POST', 'cards', body: ['name' => ' '])->status, 422);
+$d->card();
+$d->card();
+check('cards per day', $d->call('POST', 'cards', body: ['name' => 'x'])->status, 429);
+check('no token is stored', $d->db->count('SELECT COUNT(*) FROM {cards} WHERE token_hash LIKE ?', ['arr_%']), 0);
+
+$d = new Desk(['confirmEmail' => true]);
+check('email is needed', $d->call('POST', 'cards', body: ['name' => 'x'])->status, 422);
+$r = $d->call('POST', 'cards', body: ['name' => 'x', 'contact' => 'a@example.org']);
+check('card waits for the email', $r->body['status'], 'unconfirmed');
+check('unconfirmed card does not read', $d->call('GET', 'items', $r->body['token'])->status, 403);
+check('wrong code', $d->room->confirm('nope'), false);
+check('empty code', $d->room->confirm(''), false);
+check('right code', $d->room->confirm($d->mail['a@example.org']));
+check('code works once', $d->room->confirm($d->mail['a@example.org']), false);
+check('confirmed card reads', $d->call('GET', 'items', $r->body['token'])->status, 200);
+$d->call('POST', 'cards', body: ['name' => 'x', 'contact' => 'A@example.org'], ip: '192.0.2.5');
+check('one address gets two emails a day at most', $d->call('POST', 'cards', body: ['name' => 'x', 'contact' => 'a@example.org'], ip: '192.0.2.6')->status, 429);
+check('failed email leaves no card', [$d->call('POST', 'cards', body: ['name' => 'x', 'contact' => 'fails@example.org'])->status, $d->db->count("SELECT COUNT(*) FROM {cards} WHERE contact = 'fails@example.org'")], [503, 0]);
+
+// --- Contributing
+$d = new Desk(['readerPerDay' => 1, 'creditsPerPage' => 2]);
+$a = $d->card();
+$entry = ['item' => '1', 'kind' => 'transcription', 'method' => 'model', 'license' => 'CC0-1.0', 'text' => 'x'];
+check('a card is needed', $d->call('POST', 'contributions', body: ['sharing_approved' => true, 'contributions' => [$entry]])->status, 401);
+check('approval is needed', $d->call('POST', 'contributions', $a, body: ['contributions' => [$entry]])->status, 422);
+check('approval must be true', $d->call('POST', 'contributions', $a, body: ['sharing_approved' => 'yes', 'contributions' => [$entry]])->status, 422);
+$r = $d->send($a, [], [], ['item' => '99'], ['license' => 'mine'], ['kind' => 'poem'], ['file' => '2-a'], ['text' => ''], ['region' => '1;drop'], ['lang' => '<b>'], ['source_url' => 'javascript:alert(1)', 'kind' => 'note'], ['page' => -1], ['kind' => 'index']);
+check('saved', $r[0]['status'], 'waiting');
+check('the same text again is recognised', $r[1]['already_sent'] ?? false);
+check('bad entries are refused one by one', array_map(static fn (array $x): bool => isset($x['error']), array_slice($r, 2)), array_fill(0, 10, true));
+check('several files need a choice', isset($d->send($a, ['item' => '3'])[0]['error']));
+check('file found by its address, in any size', [
+    Text::sameFile('https://a.example/iiif/p1/full/max/0/default.jpg', 'http://www.a.example/iiif/p1/10,20,30,40/!200,200/0/native.png'),
+    Text::sameFile('https://a.example/iiif/p1/full/max/0/default.jpg', 'https://a.example/iiif/p2/full/max/0/default.jpg'),
+    $d->send($a, ['item' => '3', 'file' => 'http://a.example/3b.png?size=2'])[0]['status'],
+    isset($d->send($a, ['item' => '3', 'file' => 'https://a.example/4.png'])[0]['error']),
+], [true, false, 'waiting', true]);
+check('found by its page address', $d->send($a, ['item' => null, 'item_url' => 'https://a.example/4'])[0]['status'], 'waiting');
+check('the text the archive has is refused', isset($d->send($a, ['item' => '2', 'text' => 'Bom 3 Mareh 1884  Emil Novah'])[0]['error']));
+check('a correction is welcome', $d->send($a, ['item' => '2'])[0]['status'], 'waiting');
+$d->send($a, ['item' => '5', 'text' => "a\u{202E}b\u{E0041}\u{0007}c\r\nd"]);
+check('hidden characters are removed', $d->db->row("SELECT body FROM {contributions} WHERE item_id = '5'")['body'], "abc\nd");
+$other = $d->card('198.51.100.1');
+check('waiting text is private', $d->call('GET', 'contributions/1', $other)->status, 404);
+check('its sender sees it', $d->call('GET', 'contributions/1', $a)->body['status'], 'waiting');
+
+// --- Staff accept, and the card is paid once
+check('accept', $d->room->accept(1, 'dana'));
+check('accept twice', $d->room->accept(1, 'dana'), false);
+check('paid', $d->call('GET', 'cards/me', $a)->body['credits'], 2);
+check('level', $d->call('GET', 'cards/me', $a)->body['level'], 'contributor');
+$d->room->clock += 86400;
+$codes = [];
+foreach ([1, 2, 3, 4] as $_) {
+    $codes[] = $d->call('GET', 'items/1', $a)->status;
+}
+check('one daily read, then two credits, then the limit', $codes, [200, 200, 200, 429]);
+$d->room->clock += 86400;
+$item = $d->call('GET', 'items/1', $other)->body;
+check('text is public', $item['contributions'][0]['text'], 'Born 3 March 1884 Emil Novak');
+check('who checked it', $item['contributions'][0]['checked'], 'by staff');
+check('no contact details are shown', array_key_exists('contact', $item['contributions'][0]), false);
+check('accepted text is not accepted again', isset($d->send($other, [])[0]['error']));
+
+// --- Parts of a page do not multiply the pay
+$d = new Desk(['creditsPerPage' => 100, 'creditsPerNote' => 1]);
+$a = $d->card();
+$d->send($a, ['region' => '0,0,9,9', 'text' => 'line one'], ['region' => '0,9,9,9', 'text' => 'line two'], ['page' => 2, 'text' => 'next page']);
+check('accept all', $d->room->acceptAll(1, 'dana'), 3);
+check('page paid once', $d->call('GET', 'cards/me', $a)->body['credits'], 201);
+
+// --- Needs, search, annotations
+check('needs', array_column($d->call('GET', 'items', $a, ['limit' => 2])->body['items'][0]['files'], 'needs'), [null]);
+check('needs check', array_column($d->call('GET', 'items', $a, ['needs' => 'check'])->body['items'], 'id'), ['2']);
+check('needs transcription leaves out done items', in_array('1', array_column($d->call('GET', 'items', $a, ['needs' => 'transcription'])->body['items'], 'id'), true), false);
+$s = $d->call('GET', 'search', $a, ['q' => 'line two'])->body;
+check('search finds the text', [count($s['texts']), $s['texts'][0]['snippet'], $s['texts'][0]['title']], [1, 'line two', 'Register 1']);
+check('search wildcards are not wild', $d->call('GET', 'search', $a, ['q' => '%'])->status, 400);
+check('search in the catalogue', array_column($d->call('GET', 'search', $a, ['q' => 'Register 7'])->body['items'], 'id'), ['7']);
+$n = $d->call('GET', 'items/1/annotations', $a)->body;
+check('annotation', [$n['type'], $n['items'][0]['target'], $n['items'][0]['motivation']], ['AnnotationPage', 'https://a.example/1.png#xywh=0,0,9,9', 'supplementing']);
+
+// --- Two separate cards agree
+$text = 'Born 3 March 1884 in Lipova Emil son of Anton Novak merchant and Maria';
+$d = new Desk();
+[$a, $b, $c] = [$d->card(), $d->card('198.51.100.1'), $d->card('203.0.113.1')];
+$d->send($a, ['text' => $text]);
+check('two new cards cannot publish by agreeing', $d->send($b, ['text' => $text . '.'])[0]['status'], 'waiting');
+$d->send($c, ['item' => '9']);
+$d->room->accept(3, 'dana');
+check('with a proven card they can', $d->send($c, ['text' => "$text!"])[0]['status'], 'accepted');
+$shown = $d->call('GET', 'items/1', $a)->body['contributions'];
+check('one text is shown', count($shown), 1);
+check('it says why', $shown[0]['checked'], '3 separate readings agree');
+check('every reader is paid', $d->call('GET', 'cards/me', $b)->body['credits'], 100);
+$d = new Desk();
+[$a, $twin] = [$d->card(), $d->card()];
+$d->send($a, ['item' => '9']);
+$d->room->accept(1, 'dana');
+$d->send($a, ['text' => $text]);
+check('two cards from one address are not separate', $d->send($twin, ['text' => "$text."])[0]['status'], 'waiting');
+$b = $d->card('198.51.100.1');
+check('a different reading does not agree', $d->send($b, ['text' => str_replace(['1884', 'Anton', 'Maria'], ['1889', 'Antal', 'Marie'], $text)])[0]['status'], 'waiting');
+$off = new Desk(['agreeingCards' => 0]);
+[$a, $b] = [$off->card(), $off->card('198.51.100.1')];
+$off->room->trust(1, true);
+$off->room->trust(1, false);
+$off->send($a, ['item' => '9']);
+$off->room->accept(1, 'dana');
+$off->send($a, ['text' => $text]);
+check('agreement can be turned off', $off->send($b, ['text' => "$text."])[0]['status'], 'waiting');
+
+// --- Trust, spot checks, limits and blocking
+$d = new Desk();
+$a = $d->card();
+$d->room->trust(1, true);
+$r = $d->send($a, [])[0];
+check('trusted work is published', $r['status'], 'accepted');
+check('and says it was not checked', str_starts_with($d->call('GET', 'contributions/1')->body['checked'], 'not checked'));
+$d = new Desk(['spotCheck' => 1]);
+$a = $d->card();
+$d->room->trust(1, true);
+check('spot check waits for staff', $d->send($a, [])[0]['status'], 'waiting');
+$d = new Desk(['maxWaiting' => 1]);
+$a = $d->card();
+$r = $d->send($a, [], ['item' => '2']);
+check('waiting limit', [$r[0]['status'], $r[1]['try_later']], ['waiting', true]);
+check('withdraw', $d->call('DELETE', 'contributions/1', $a)->status, 200);
+check('withdraw twice', $d->call('DELETE', 'contributions/1', $a)->status, 409);
+$d->send($a, ['item' => '2']);
+check('reject', $d->room->reject(2, 'Wrong page', 'dana'));
+check('reason reaches the sender', $d->call('GET', 'contributions/2', $a)->body['reason'], 'Wrong page');
+$d->send($a, ['item' => '6']);
+$d->room->block(1, 'dana');
+check('blocked card', $d->call('GET', 'items', $a)->status, 403);
+check('its waiting work is rejected', $d->room->totals()['waiting'], 0);
+
+// --- Files
+$d = new Desk();
+$f = $d->call('GET', 'files/1-a');
+check('file', [$f->status, $f->headers['Content-Type'], $f->path], [200, 'image/png', __FILE__]);
+check('unchanged file', $d->call('GET', 'files/1-a', etag: $f->headers['ETag'])->status, 304);
+check('no such file', $d->call('GET', 'files/..%2f..%2fetc%2fpasswd')->status, 404);
+
+// --- The staff screen escapes what agents send, and every sentence has a Hebrew translation
+$d = new Desk();
+$evil = '<script>alert(1)</script>"\'';
+$a = $d->call('POST', 'cards', body: ['name' => $evil, 'contact' => $evil])->body['token'];
+$d->send($a, ['item' => '2', 'text' => $evil, 'tool' => $evil, 'unclear' => $evil], ['kind' => 'index', 'text' => '', 'fields' => [$evil => $evil]]);
+$words = (require dirname(__DIR__) . '/languages/agent-reading-room-he_IL.l10n.php')['messages'];
+$missing = [];
+$review = new Review($d->room, static function (string $s) use ($words, &$missing): string {
+    isset($words[$s]) || $missing[$s] = true;
+    return $words[$s] ?? $s;
+}, '', '', static fn (array $q): string => '?' . http_build_query($q));
+$html = $review->queue(null) . $review->queue(1) . $review->cards() . $review->apply(['do' => 'accept', 'id' => 1], 'x') . $review->apply(['do' => 'trust', 'id' => 1], 'x') . $review->cards()
+    . Review::confirmPage(static fn (string $s): string => $words[$s] ?? $s, $evil, $evil, null);
+check('nothing an agent sends becomes markup', str_contains($html, '<script'), false);
+check('comparison with the old text is shown', str_contains($html, 'הטקסט שיש לארכיון היום'));
+foreach (glob(dirname(__DIR__) . '/{src/Review,wordpress/*,standalone/StaffPage}.php', GLOB_BRACE) as $source) {
+    preg_match_all('/(?:->e|->t|Plugin::t|self::t|\$e|\$check\(\'\w+\',|\$this->button\([^,]+,[^,]+,)\(?\s*\'((?:[^\'\\\\]|\\\\.)+)\'/', file_get_contents($source), $found);
+    foreach ($found[1] as $s) {
+        isset($words[stripslashes($s)]) || $missing[$s] = true;
+    }
+}
+foreach ((new \ReflectionClassConstant(Admin::class, 'NUMBERS'))->getValue() as $s) {
+    isset($words[$s]) || $missing[$s] = true;
+}
+// Longer sentences in the dashboard file, wherever they are written.
+preg_match_all('/\'([A-Z][a-z]+ [^\'<>]{12,})\'/', file_get_contents(dirname(__DIR__) . '/wordpress/Admin.php'), $found);
+foreach ($found[1] as $s) {
+    isset($words[$s]) || $missing[$s] = true;
+}
+check('Hebrew is complete', array_keys($missing), []);
+
+echo "$passed passed, $failed failed\n";
+exit($failed === 0 ? 0 : 1);

@@ -1,0 +1,38 @@
+#!/bin/sh
+# Runs the standalone room on PHP's own server, and walks through it. Needs php and python3.
+set -eu
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+mkdir "$work/scans"
+python3 - "$work" <<'PY'
+import csv, struct, sys, zlib
+work = sys.argv[1]
+chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+open(work + "/scans/14.png", "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 400, 300, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + bytes((x * y) % 256 for x in range(400)) for y in range(300)))) + chunk(b"IEND", b""))
+with open(work + "/catalog.csv", "w", newline="", encoding="utf-8") as f:
+    out = csv.writer(f)
+    out.writerow(["id", "title", "url", "file", "text"])
+    out.writerow(["r/14", "Register page 14", "https://town.example/r/14", "14.png", ""])
+    out.writerow(["out", "Path outside", "", "../secret.txt", ""])
+open(work + "/secret.txt", "w").write("secret")
+PY
+api=http://127.0.0.1:8099/standalone/index.php
+cat > "$work/config.php" <<PHP
+<?php return ['name' => 'Town <Archive>', 'apiUrl' => '$api', 'catalog' => '$work/catalog.csv', 'files' => '$work/scans', 'database' => '$work/room.sqlite',
+    'staffPasswordHash' => password_hash('staff-test', PASSWORD_DEFAULT), 'confirmEmail' => true, 'spotCheck' => 1000000, 'visitorPerMinute' => 100];
+PHP
+touch "$work/mail"
+READING_ROOM_CONFIG="$work/config.php" php -d sendmail_path="sh -c 'cat >> $work/mail'" -S 127.0.0.1:8099 -t . 2> "$work/server.log" &
+server=$!
+trap 'kill $server; grep -iE "error|warning|notice|deprecated" "$work/server.log" || true' EXIT
+sleep 1
+
+python3 tests/flow.py "$api" --mail "$work/mail" --accept "python3 tests/staff.py $api staff-test {id}" --secret-item none
+outside=$(curl -s "$api/items/out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["files"][0]["id"])')
+test "$(curl -s -o /dev/null -w '%{http_code}' "$api/files/$outside")" = 404 && echo "ok      a path outside the scans folder is refused"
+curl -s "$api/staff" | grep -q 'Town &lt;Archive&gt;' && echo "ok      the archive's name is escaped"
+
+# The room refuses to run with a database that anyone could download.
+printf "<?php return ['database' => '%s/x.sqlite', 'catalog' => '%s/catalog.csv'];" "$PWD" "$work" > "$work/config.php"
+curl -s "$api" | grep -q 'inside the public web folder' && echo "ok      a public database folder is refused"
+test ! -e x.sqlite

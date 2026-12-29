@@ -1,0 +1,155 @@
+<?php
+declare(strict_types=1);
+
+namespace ReadingRoom;
+
+/** The archive's screens in the WordPress dashboard. */
+final class Admin
+{
+    private const PAGE = 'agent-reading-room';
+    private const NUMBERS = [
+        'visitorPerDay' => 'Reads a day without a card',
+        'readerPerDay' => 'Reads a day with a card',
+        'visitorPerMinute' => 'Requests a minute without a card',
+        'readerPerMinute' => 'Requests a minute with a card',
+        'contributorPerMinute' => 'Requests a minute after accepted work',
+        'creditsPerPage' => 'Extra reads for each accepted page',
+        'creditsPerNote' => 'Extra reads for each accepted note',
+        'agreeingCards' => 'Separate readings that must agree to publish without staff (0 = never)',
+        'spotCheck' => 'Of the work published without staff, one in how many still waits for a check',
+        'maxWaiting' => 'Contributions one card may have waiting',
+    ];
+
+    public function __construct(private readonly string $file)
+    {
+    }
+
+    public function hooks(): void
+    {
+        add_action('admin_menu', $this->menu(...));
+        add_action('admin_post_arr_review', $this->review(...));
+        add_action('admin_post_arr_settings', $this->save(...));
+        add_action('admin_enqueue_scripts', function (string $hook): void {
+            if (str_ends_with($hook, '_page_' . self::PAGE)) {
+                wp_enqueue_style('agent-reading-room', plugins_url('assets/review.css', $this->file), [], Room::VERSION);
+            }
+        });
+        add_filter('plugin_action_links_' . plugin_basename($this->file), fn (array $links): array => ['<a href="' . esc_url($this->url(['view' => 'settings'])) . '">' . esc_html(Plugin::t('Settings')) . '</a>', ...$links]);
+    }
+
+    private function menu(): void
+    {
+        $waiting = Plugin::option('open') ? Plugin::room()->totals()['waiting'] : 0;
+        $title = Plugin::t('Reading room');
+        add_menu_page($title, $title . ($waiting > 0 ? ' <span class="awaiting-mod">' . number_format_i18n($waiting) . '</span>' : ''), 'edit_others_posts', self::PAGE, $this->show(...), 'dashicons-book-alt', 26);
+    }
+
+    private function url(array $query = []): string
+    {
+        return add_query_arg(['page' => self::PAGE] + $query, admin_url('admin.php'));
+    }
+
+    private function show(): void
+    {
+        $view = sanitize_key($_GET['view'] ?? (Plugin::option('open') ? 'queue' : 'settings'));
+        $tabs = ['queue' => 'To check', 'cards' => 'Reader cards'] + (current_user_can('manage_options') ? ['settings' => 'Settings'] : []);
+        echo '<div class="wrap"><h1>' . esc_html(Plugin::t('Reading room')) . '</h1><nav class="nav-tab-wrapper">';
+        foreach ($tabs as $name => $label) {
+            echo '<a class="nav-tab' . ($name === $view ? ' nav-tab-active" aria-current="page' : '') . '" href="' . esc_url($this->url(['view' => $name])) . '">' . esc_html(Plugin::t($label)) . '</a>';
+        }
+        echo '</nav>';
+        $message = get_transient('arr_message_' . get_current_user_id());
+        if (is_string($message)) {
+            delete_transient('arr_message_' . get_current_user_id());
+            echo '<div class="notice notice-success"><p>' . esc_html($message) . '</p></div>';
+        }
+        if ($view === 'settings' && isset($tabs['settings'])) {
+            $this->settings();
+        } else {
+            $review = new Review(
+                Plugin::room(),
+                Plugin::t(...),
+                admin_url('admin-post.php'),
+                '<input type="hidden" name="action" value="arr_review">' . wp_nonce_field('arr_review', '_wpnonce', true, false),
+                fn (array $query): string => $this->url($query),
+            );
+            // Every value is escaped in Review.
+            echo $view === 'cards' ? $review->cards() : $review->queue(isset($_GET['card']) ? (int) $_GET['card'] : null);
+        }
+        echo '</div>';
+    }
+
+    private function review(): void
+    {
+        check_admin_referer('arr_review');
+        if (!current_user_can('edit_others_posts')) {
+            wp_die(esc_html(Plugin::t('You are not allowed to do this.')), '', ['response' => 403]);
+        }
+        $review = new Review(Plugin::room(), Plugin::t(...), '', '', static fn (): string => '');
+        $this->back($review->apply(wp_unslash($_POST), wp_get_current_user()->user_login));
+    }
+
+    private function settings(): void
+    {
+        $options = (array) get_option(Plugin::OPTION, []);
+        $settings = Plugin::room()->settings;
+        $check = static fn (string $name, string $label, bool $on, string $help = ''): string => '<tr><th scope="row"></th><td><label><input type="checkbox" name="' . esc_attr($name) . '" value="1"' . checked($on, true, false) . '> ' . esc_html(Plugin::t($label)) . '</label>' . ($help !== '' ? '<p class="description">' . esc_html(Plugin::t($help)) . '</p>' : '') . '</td></tr>';
+
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="arr_settings">';
+        wp_nonce_field('arr_settings');
+        echo '<table class="form-table" role="presentation">';
+        echo $check('open', 'The reading room is open', !empty($options['open']), 'Agents can read published items of the types below, with their scans in original size, and send texts. Nothing else on the site changes.');
+        echo '<tr><th scope="row">' . esc_html(Plugin::t('What the archive holds')) . '</th><td><fieldset>';
+        foreach (get_post_types(['public' => true], 'objects') as $type) {
+            if ($type->name !== 'attachment') {
+                echo '<label><input type="checkbox" name="types[]" value="' . esc_attr($type->name) . '"' . checked(in_array($type->name, Plugin::types(), true), true, false) . '> ' . esc_html($type->labels->name) . '</label><br>';
+            }
+        }
+        echo '</fieldset></td></tr>';
+        echo '<tr><th scope="row"><label for="arr-description">' . esc_html(Plugin::t('About the collection')) . '</label></th><td><textarea id="arr-description" name="description" rows="3" class="large-text" dir="auto">' . esc_textarea($settings->description) . '</textarea></td></tr>';
+        echo '<tr><th scope="row"><label for="arr-terms">' . esc_html(Plugin::t('Link to terms of use')) . '</label></th><td><input id="arr-terms" type="url" name="termsUrl" class="regular-text" dir="ltr" value="' . esc_attr($settings->termsUrl) . '"></td></tr>';
+        echo $check('show', 'Show accepted texts on the page of each item', !empty($options['show']) || !isset($options['open']));
+        echo $check('confirmEmail', 'A reader card needs a confirmed email address', $settings->confirmEmail, 'The person who runs the agent opens a link once. Leave this on, so that every card has a person behind it.');
+        echo $check('cloudflare', 'The site is behind Cloudflare', !empty($options['cloudflare']), 'Turn on only if every visit goes through Cloudflare. Otherwise visitors could hide their address.');
+        foreach (self::NUMBERS as $name => $label) {
+            echo '<tr><th scope="row"><label for="arr-' . esc_attr($name) . '">' . esc_html(Plugin::t($label)) . '</label></th><td><input id="arr-' . esc_attr($name) . '" type="number" min="0" name="' . esc_attr($name) . '" class="small-text" value="' . (int) $settings->$name . '"></td></tr>';
+        }
+        echo $check('erase', 'Erase contributed texts and cards when the plugin is deleted', !empty($options['erase']));
+        echo '</table>';
+        if (!empty($options['open'])) {
+            echo '<p>' . esc_html(Plugin::t('Address of the reading room:')) . ' <a href="' . esc_url($settings->apiUrl) . '"><code dir="ltr">' . esc_html($settings->apiUrl) . '</code></a></p>'
+                . '<p class="description">' . esc_html(Plugin::t('If a firewall or bot protection stands in front of the site, let requests to this address pass. The room keeps its own limits.')) . '</p>';
+        }
+        submit_button();
+        echo '</form>';
+    }
+
+    private function save(): void
+    {
+        check_admin_referer('arr_settings');
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html(Plugin::t('You are not allowed to do this.')), '', ['response' => 403]);
+        }
+        $in = wp_unslash($_POST);
+        $options = [
+            'types' => array_values(array_intersect(array_map('sanitize_key', (array) ($in['types'] ?? [])), array_diff(get_post_types(['public' => true]), ['attachment']))),
+            'description' => sanitize_textarea_field($in['description'] ?? ''),
+            'termsUrl' => esc_url_raw($in['termsUrl'] ?? '', ['http', 'https']),
+        ];
+        foreach (['open', 'show', 'confirmEmail', 'cloudflare', 'erase'] as $name) {
+            $options[$name] = !empty($in[$name]);
+        }
+        foreach (array_keys(self::NUMBERS) as $name) {
+            $options[$name] = absint($in[$name] ?? 0);
+        }
+        update_option(Plugin::OPTION, $options);
+        $this->back($options['open'] && $options['types'] === [] ? Plugin::t('Saved. Choose at least one type of item, or the room stays empty.') : Plugin::t('Saved.'));
+    }
+
+    private function back(string $message): never
+    {
+        set_transient('arr_message_' . get_current_user_id(), $message, 60);
+        wp_safe_redirect(wp_get_referer() ?: $this->url());
+        exit;
+    }
+}

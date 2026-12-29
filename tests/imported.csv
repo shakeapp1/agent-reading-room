@@ -1,0 +1,16 @@
+id,title,url,description,date,updated,file,file_title,mime
+oai:example:1,"Register 1, ""old"" פנקס",http://127.0.0.1:8098/item/1,,1881,2026-01-01,http://127.0.0.1:8098/scan/1.jpg,,
+oai:example:2,"Register 2, ""old"" פנקס",http://127.0.0.1:8098/item/2,,1882,2026-01-02,,,
+oai:example:3,"Register 3, ""old"" פנקס",http://127.0.0.1:8098/item/3,,1883,2026-01-03,,,
+id,title,url,description,date,updated,file,file_title,mime
+oai:example:1,"Register 1, ""old"" פנקס",http://127.0.0.1:8098/item/1,,1881,2026-01-01,http://127.0.0.1:8098/scan/1.jpg,,
+id,title,url,description,date,updated,file,file_title,mime
+oai:example:1,"Register 1, ""old"" פנקס",http://127.0.0.1:8098/item/1,,1881,2026-01-01,http://127.0.0.1:8098/scan/1.jpg,,
+oai:example:2,"Register 2, ""old"" פנקס",http://127.0.0.1:8098/item/2,,1882,2026-01-02,,,
+id,title,url,description,date,updated,file,file_title,mime
+oai:example:1,"Register 1, ""old"" פנקס",http://127.0.0.1:8098/item/1,,1881,2026-01-01,http://127.0.0.1:8098/img/9/full/full/0/default.jpg,"p. 1",image/jpeg
+oai:example:2,"Register 2, ""old"" פנקס",http://127.0.0.1:8098/item/2,,1882,2026-01-02,,,
+id,title,url,description,date,updated,file,file_title,mime
+http://127.0.0.1:8098/iiif/v3.json,פנקס,http://127.0.0.1:8098/item/v3,,,,http://127.0.0.1:8098/img/1/full/max/0/default.jpg,1r,image/jpeg
+http://127.0.0.1:8098/iiif/v3.json,פנקס,http://127.0.0.1:8098/item/v3,,,,http://127.0.0.1:8098/img/2/full/max/0/default.jpg,2r,image/jpeg
+http://127.0.0.1:8098/iiif/v2.json,Letters,http://127.0.0.1:8098/item/v2,"Old letters",,,http://127.0.0.1:8098/img/9/full/full/0/default.jpg,"p. 1",image/jpeg

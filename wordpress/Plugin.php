@@ -1,0 +1,206 @@
+<?php
+declare(strict_types=1);
+
+namespace ReadingRoom;
+
+/** Connects the reading room to WordPress. Nothing is public until the archive opens the room in the settings. */
+final class Plugin
+{
+    public const OPTION = 'agent_reading_room';
+    public const REST = 'agent-reading-room/v1';
+    private const WELL_KNOWN = '/.well-known/agent-reading-room';
+    private const TABLES = '1';
+
+    private static ?Room $room = null;
+
+    /** The scan that the current request asked for. */
+    private static ?string $file = null;
+
+    public static function start(string $file): void
+    {
+        add_action('init', static function () use ($file): void {
+            load_plugin_textdomain('agent-reading-room', false, dirname(plugin_basename($file)) . '/languages');
+        });
+        if (is_admin()) {
+            (new Admin($file))->hooks();
+        }
+        if (!self::option('open')) {
+            return;
+        }
+        add_action('rest_api_init', self::routes(...));
+        add_filter('rest_namespace_index', self::index(...), 10, 2);
+        add_filter('rest_pre_serve_request', self::serveFile(...), 10, 2);
+        add_action('init', self::pages(...), 20);
+        add_action('wp_head', static function (): void {
+            echo '<link rel="service-desc" type="application/json" href="' . esc_url(rest_url(self::REST)) . "\">\n";
+        });
+        add_filter('robots_txt', self::robots(...), 20);
+        add_filter('the_content', self::showTexts(...), 20);
+        add_filter('posts_search', self::searchTexts(...), 20, 2);
+        add_action('wp_enqueue_scripts', static function () use ($file): void {
+            if (is_singular(self::types())) {
+                wp_enqueue_style('agent-reading-room', plugins_url('assets/review.css', $file), [], Room::VERSION);
+            }
+        });
+    }
+
+    public static function activate(): void
+    {
+        global $wpdb;
+        add_option('agent_reading_room_secret', bin2hex(random_bytes(32)), '', false);
+        if (get_option('agent_reading_room_tables') !== self::TABLES) {
+            (new WpDb($wpdb))->install();
+            update_option('agent_reading_room_tables', self::TABLES, false);
+        }
+    }
+
+    public static function room(): Room
+    {
+        global $wpdb;
+        if (self::$room === null) {
+            $options = (array) get_option(self::OPTION, []);
+            $settings = Settings::from([
+                'name' => html_entity_decode(get_bloginfo('name'), ENT_QUOTES, 'UTF-8'),
+                'apiUrl' => rest_url(self::REST),
+                'secret' => (string) get_option('agent_reading_room_secret'),
+            ] + $options + ['confirmEmail' => true]);
+            self::$room = new Room(new WpDb($wpdb), new WpCatalog($wpdb, self::types()), $settings, self::sendLink(...));
+        }
+        return self::$room;
+    }
+
+    public static function option(string $name): mixed
+    {
+        return ((array) get_option(self::OPTION, []))[$name] ?? null;
+    }
+
+    /** @return list<string> */
+    public static function types(): array
+    {
+        return array_values((array) (self::option('types') ?? []));
+    }
+
+    public static function t(string $s): string
+    {
+        // phpcs:ignore WordPress.WP.I18n -- the sentences are written in src/Review.php.
+        return translate($s, 'agent-reading-room');
+    }
+
+    // ---------------------------------------------------------------- API
+
+    private static function routes(): void
+    {
+        register_rest_route(self::REST, '/(?P<path>.+)', [
+            'methods' => ['GET', 'POST', 'DELETE'],
+            'permission_callback' => '__return_true', // The room checks the reader card itself.
+            'callback' => static fn (\WP_REST_Request $request): \WP_REST_Response => self::respond($request, (string) $request['path']),
+        ]);
+    }
+
+    /** The address of the API itself answers with the description of the room. */
+    private static function index(\WP_REST_Response $response, \WP_REST_Request $request): \WP_REST_Response
+    {
+        return $request->get_route() === '/' . self::REST ? self::respond($request, '') : $response;
+    }
+
+    private static function respond(\WP_REST_Request $request, string $path): \WP_REST_Response
+    {
+        try {
+            $reply = self::room()->handle($request->get_method(), $path, $request->get_query_params(), $request->get_body(), [
+                'card' => trim((string) $request->get_header('reader_card')),
+                'etag' => (string) $request->get_header('if_none_match'),
+                'ip' => (string) ($_SERVER[self::option('cloudflare') ? 'HTTP_CF_CONNECTING_IP' : 'REMOTE_ADDR'] ?? ''),
+            ]);
+        } catch (\RuntimeException $e) {
+            error_log('Agent Reading Room: ' . $e->getMessage());
+            $reply = (new Problem(500, 'Server error', 'Something failed here. It was written to the site log.'))->reply();
+        }
+        self::$file = $reply->path;
+        return new \WP_REST_Response($reply->body, $reply->status, $reply->headers);
+    }
+
+    private static function serveFile(bool $served, mixed $result): bool
+    {
+        if ($served || self::$file === null || !$result instanceof \WP_REST_Response || $result->get_status() !== 200) {
+            return $served;
+        }
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        readfile(self::$file);
+        return true;
+    }
+
+    /** Two plain pages: the description at a fixed address, and the link from the confirmation email. */
+    private static function pages(): void
+    {
+        $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
+        if ($path === rtrim((string) parse_url(home_url(), PHP_URL_PATH), '/') . self::WELL_KNOWN) {
+            (new Reply(200, self::room()->manifest(), ['Cache-Control' => 'public, max-age=3600', 'Access-Control-Allow-Origin' => '*']))->send();
+            exit;
+        }
+        if (isset($_GET['arr_confirm']) && is_string($_GET['arr_confirm'])) {
+            nocache_headers();
+            header('Referrer-Policy: no-referrer');
+            $done = $_SERVER['REQUEST_METHOD'] === 'POST' ? self::room()->confirm(sanitize_key((string) ($_POST['code'] ?? ''))) : null;
+            $page = Review::confirmPage(self::t(...), self::room()->settings->name, sanitize_key($_GET['arr_confirm']), $done);
+            wp_die($page, esc_html(self::t('Reader card')), ['response' => 200]);
+        }
+    }
+
+    private static function sendLink(string $email, string $code, string $agent): bool
+    {
+        $name = self::room()->settings->name;
+        return wp_mail(
+            $email,
+            sprintf(self::t('Confirm a reader card at %s'), $name),
+            sprintf(self::t("An AI agent named \"%1\$s\" asked for a reader card at %2\$s and gave this address.\n\nIf the agent works for you, confirm here:\n%3\$s\n\nIf not, ignore this message."), $agent, $name, add_query_arg('arr_confirm', $code, home_url('/'))),
+        );
+    }
+
+    private static function robots(string $text): string
+    {
+        $path = (string) parse_url(rest_url(self::REST), PHP_URL_PATH);
+        return rtrim($text) . "\n\n# AI agents: this archive has a reading room for you, " . rest_url(self::REST) . "\nUser-agent: *\nAllow: $path\n";
+    }
+
+    // ----------------------------------------------------------- the site
+
+    /** Adds accepted texts under the item they belong to. */
+    private static function showTexts(string $content): string
+    {
+        if (!self::option('show') || !is_singular(self::types()) || !in_the_loop() || !is_main_query() || post_password_required()) {
+            return $content;
+        }
+        $texts = self::room()->approvedFor((string) get_the_ID());
+        if ($texts === []) {
+            return $content;
+        }
+        $review = new Review(self::room(), self::t(...), '', '', static fn (): string => '');
+        $html = '<section class="arr-contributed"><h2>' . esc_html(self::t('Texts read from the documents')) . '</h2>';
+        foreach ($texts as $c) {
+            $file = preg_match('/-(\d+)$/', $c['file_id'], $m) === 1 ? get_the_title((int) $m[1]) : '';
+            $check = match ($c['basis']) {
+                'staff' => self::t('checked by the archive'),
+                'agreement' => sprintf(self::t('%d separate readings agree, not checked by the archive'), $c['agreed']),
+                default => self::t('not checked by the archive'),
+            };
+            $how = $c['method'] === 'human' ? self::t('Read by a person') : self::t('Read by an AI agent, and may contain mistakes');
+            $html .= '<h3>' . esc_html(self::t($review->kind($c['kind']))) . ($file !== '' ? ': <bdi>' . esc_html($file) . '</bdi>' : '') . ((int) $c['page'] > 0 ? ', ' . esc_html(sprintf(self::t('page %d'), $c['page'])) : '') . '</h3>'
+                . $review->body($c)
+                . '<p class="arr-source">' . esc_html("$how; $check.") . ' <a rel="license" href="' . esc_url(self::room()->licenseUrl($c['license'])) . '">' . esc_html($c['license']) . '</a></p>';
+        }
+        return $content . $html . '</section>';
+    }
+
+    /** Makes the site's own search find words inside accepted texts. */
+    private static function searchTexts(string $where, \WP_Query $query): string
+    {
+        global $wpdb;
+        if ($where === '' || !$query->is_main_query() || !$query->is_search() || is_admin()) {
+            return $where;
+        }
+        $ids = array_filter(array_map('intval', self::room()->itemsWithText((string) $query->get('s'))));
+        return $ids === [] ? $where : " AND ((1=1 $where) OR ({$wpdb->posts}.ID IN (" . implode(',', $ids) . ") AND {$wpdb->posts}.post_password = ''))";
+    }
+}
