@@ -22,7 +22,7 @@ cat > "$work/config.php" <<PHP
     'staffPasswordHash' => password_hash('staff-test', PASSWORD_DEFAULT), 'confirmEmail' => true, 'spotCheck' => 1000000, 'visitorPerMinute' => 100];
 PHP
 touch "$work/mail"
-READING_ROOM_CONFIG="$work/config.php" php -d sendmail_path="sh -c 'cat >> $work/mail'" -S 127.0.0.1:8099 -t . 2> "$work/server.log" &
+READING_ROOM_CONFIG="$work/config.php" php -d opcache.enable=0 -d sendmail_path="sh -c 'cat >> $work/mail'" -S 127.0.0.1:8099 -t . 2> "$work/server.log" &
 server=$!
 mkdir "$work/provider"
 PROVIDER_DIR="$work/provider" php -S 127.0.0.1:8080 tests/provider.php 2> "$work/provider.log" &
