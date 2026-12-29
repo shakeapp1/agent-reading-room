@@ -75,6 +75,7 @@ abstract class Db
                 unclear text NOT NULL,
                 source_url text NOT NULL,
                 license varchar(20) NOT NULL,
+                layout longtext,
                 body_hash char(64) NOT NULL,
                 status varchar(10) NOT NULL,
                 basis varchar(10) NOT NULL,
@@ -88,6 +89,7 @@ abstract class Db
             "CREATE INDEX {contributions}_item ON {contributions} (item_id, status)",
             "CREATE INDEX {contributions}_card ON {contributions} (card_id, status)",
             "CREATE INDEX {contributions}_status ON {contributions} (status, id)",
+            "CREATE INDEX {contributions}_file ON {contributions} (file_id, status)",
             "CREATE UNIQUE INDEX {contributions}_once ON {contributions} (card_id, body_hash)",
             "CREATE INDEX {cards}_person ON {cards} (person)",
             "CREATE TABLE {fetched} (
@@ -109,5 +111,12 @@ abstract class Db
         foreach ($this->schema() as $sql) {
             $this->run($sql);
         }
+    }
+
+    /** Adds what this version keeps to tables that an older version made. */
+    public function update(): void
+    {
+        $this->run('ALTER TABLE {contributions} ADD COLUMN layout longtext');
+        $this->run('CREATE INDEX {contributions}_file ON {contributions} (file_id, status)');
     }
 }

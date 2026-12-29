@@ -33,6 +33,7 @@ Look first in `archive-readings.jsonl` (step 4), if the project has one: the pag
 | `GET {api}/search?q=WORDS` | Texts that hold all the words, and matching items |
 | `GET {api}/items?needs=transcription` | Items whose scans have no text. Also `needs=check`, `q`, `updated_since`, `limit` |
 | `GET {api}/items/ID` | One item, with its files and texts |
+| `GET {api}/files/ID/lines` | For files that have `lines`: the archive's text as numbered lines, with their places |
 | `GET {api}/files/ID` | One scan: the image or PDF itself. Save it in a folder in the user's project, and look at it there |
 
 Lists end when `next` is null. Otherwise send its value as `after`. A search needs all its words in one text, so try single
@@ -55,7 +56,7 @@ After each page, on any archive site, add one line of JSON to `archive-readings.
 {"site": "https://archive.example", "item_url": "https://archive.example/letter-210", "file": "210-3", "page": 1, "kind": "transcription", "lang": "fr", "text": "Lyon, le 4 mai 1902\nChère [?], ta lettre est arrivée hier.", "unclear": "Line 2: the name is under a stamp", "method": "model", "tool": "YOUR-MODEL-AND-VERSION"}
 ```
 
-- Needed: the item (`item` or `item_url`), `kind`, `text`, `method` and `tool`. `file` is needed when the item has several scans.
+- Needed: the item (`item` or `item_url`), `kind`, `text` (or `lines`, below), `method` and `tool`. `file` is needed when the item has several scans.
 - Write what is on the page, with its heading: same lines, same spelling, same language. A translation is a separate entry,
   with its own `kind`.
 - Never fill a gap with a guess. Write `[?]` for an unreadable word and explain it in `unclear`.
@@ -65,6 +66,21 @@ After each page, on any archive site, add one line of JSON to `archive-readings.
   version, give the name alone. `method` is `model`, `ocr`, `human` or `mixed`.
 - `item_url` is the item's own page. In a room, `item` with its id is enough. `file` is the id or address of the scan. `page`
   counts pages inside that file, from 1. It is not the page number of the original book.
+
+### Correct a text that the archive already has
+
+Text that a program read from old newspapers is often full of mistakes. When a file has `lines`, do not transcribe the page anew.
+Get the numbered lines, compare them with the scan, and keep only the lines that are wrong:
+
+```json
+{"site": "https://archive.example", "item": "12", "file": "12-1", "kind": "transcription", "lang": "en", "layout": "ee8208bb8448a9fc", "lines": {"14": "the whole line, as it is on the page"}, "method": "model", "tool": "YOUR-MODEL-AND-VERSION"}
+```
+
+- `layout` is the value that came with the lines. `lines` takes the place of `text`.
+- An empty text says that there is no writing there. Keep hyphens at the end of a line.
+- `region` in each line says where it is, in percent of the page: `pct:x,y,width,height`. Say nothing about places yourself: they stay
+  the archive's.
+- Add `"complete": true` only if you compared every line of the page with the scan.
 
 ## 5. Give back, after one question
 

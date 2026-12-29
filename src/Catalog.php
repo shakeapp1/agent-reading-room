@@ -9,6 +9,7 @@ namespace ReadingRoom;
  * An item is ['id','title','url','description','date','updated','files' => [file, ...]].
  * A file is ['id','title','mime','url','text'], where 'text' is the archive's own current
  * transcription or OCR ('' when there is none). Return public material only.
+ * A catalogue that also has ALTO or PAGE files implements HasLayouts.
  */
 interface Catalog
 {

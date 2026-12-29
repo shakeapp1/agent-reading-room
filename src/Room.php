@@ -9,9 +9,14 @@ namespace ReadingRoom;
  */
 final class Room
 {
-    public const VERSION = '0.4.0';
+    public const VERSION = '0.5.0';
     public const PROTOCOL = 'agent-reading-room/0.1';
     public const DOCS = 'https://github.com/shakeapp1/agent-reading-room/blob/main/docs/protocol.md';
+    private const ADD_ON = [
+        'what' => 'A free add-on for agents. It keeps every page that was read, and works with every archive that has a reading room. Nothing here depends on it. The person you work for can add it.',
+        'claude' => 'https://claude.ai/customize/plugins/id/9af38ade-26b7-4688-80c0-b3d5b82fcbbf%40anthropic-plugin-directory?via=directory',
+        'others' => 'https://github.com/shakeapp1/agent-reading-room#for-people-who-send-agents-to-archives',
+    ];
     public const MAX_BATCH = 50;
     public const MAX_TEXT = 200000;
     private const METHODS = ['model', 'ocr', 'human', 'mixed'];
@@ -22,6 +27,9 @@ final class Room
 
     /** Fixed time for tests. */
     public ?int $clock = null;
+
+    /** @var array<string, ?Layout> the last layout that was read: a newspaper page is large, so only one is kept */
+    private array $layout = [];
 
     public function __construct(
         private readonly Db $db,
@@ -87,7 +95,7 @@ final class Room
             throw new Problem(404, 'Not found', 'There is no such address here. The list of addresses is in ' . self::DOCS);
         }
 
-        if ($target === 'files' && $id !== null) {
+        if ($target === 'files' && $id !== null && $sub === null) {
             return $this->file($reader, $id, $client['etag'] ?? '');
         }
         $left = $this->spend($reader);
@@ -95,6 +103,7 @@ final class Room
             $target === 'items' && $id === null => $this->listItems($reader, $query),
             $target === 'items' && $sub === null => $this->oneItem($id),
             $target === 'items' && $sub === 'annotations' => $this->annotations($id),
+            $target === 'files' && $sub === 'lines' => $this->lines($id, (string) ($query['format'] ?? '')),
             $target === 'search' && $id === null => $this->search($reader, $query),
             $target === 'contributions' && $id === null => $this->listContributions($reader, $query),
             $target === 'contributions' => $this->oneContribution($reader, (int) $id),
@@ -112,6 +121,7 @@ final class Room
             'description' => $s->description,
             'api' => $s->apiUrl,
             'docs' => self::DOCS,
+            'add_on' => self::ADD_ON,
             'terms' => $s->termsUrl !== '' ? $s->termsUrl : null,
             'sites' => $s->sites,
             'offer' => $this->offer(),
@@ -130,6 +140,7 @@ final class Room
                 'licenses' => $s->licenses,
                 'max_per_request' => self::MAX_BATCH,
                 'max_text_bytes' => self::MAX_TEXT,
+                'by_line' => 'When a file has `lines`, the archive keeps its text line by line. Read that address, and send only the lines that need a change, by their numbers.',
                 'max_waiting' => $s->maxWaiting,
                 'example' => [
                     'sharing_approved' => true,
@@ -466,12 +477,16 @@ final class Room
                 $place = ['item' => $id, 'title' => $item['title'], 'url' => $item['url'], 'file' => $file['id']];
                 if ($file['needs'] === 'transcription') {
                     $open[] = $place + ['mime' => $file['mime'], 'api' => $file['api']];
-                } elseif ($file['needs'] === 'check') {
-                    $texts[] = $place + ['kind' => 'transcription', 'text' => $file['text'], 'checked' => false, 'from' => 'archive'];
+                } elseif ($file['needs'] === 'check' || isset($file['corrected_lines'])) {
+                    $texts[] = $place + ['kind' => 'transcription', 'text' => $file['text'], 'checked' => false, 'from' => 'archive']
+                        + array_intersect_key($file, ['lines' => 1, 'corrected_lines' => 1]);
                     $size += strlen($file['text']);
                 }
             }
             foreach ($item['contributions'] as $c) {
+                if (isset($c['layout'])) {
+                    continue; // These lines are already in the archive's text, above.
+                }
                 $texts[] = ['item' => $id, 'title' => $item['title'], 'url' => $item['url']] + $c;
                 $size += strlen((string) $c['text']);
             }
@@ -490,19 +505,39 @@ final class Room
     private function describe(array $item, bool $full): array
     {
         $approved = $this->approvedFor($item['id']);
-        $done = [];
+        $done = $placed = $corrected = [];
         foreach ($approved as $c) {
             if ($c['kind'] === 'transcription') {
-                $done[$c['file_id']] = true;
+                $places = self::places($c);
+                $placed[$c['file_id']] = $placed[$c['file_id']] ?? $places !== [];
+                if (isset($places['of'])) {
+                    $corrected[$c['file_id']] = true;
+                }
+                if (!isset($places['of']) || isset($places['all'])) {
+                    $done[$c['file_id']] = true;
+                }
             }
         }
         $item['api'] = $this->url('items/' . rawurlencode($item['id']));
-        $item['files'] = array_map(function (array $file) use ($done, $full): array {
+        $item['files'] = array_map(function (array $file) use ($done, $placed, $corrected, $full): array {
+            $id = $file['id'];
             $text = (string) $file['text'];
-            unset($file['text']);
-            $file['api'] = $this->url('files/' . rawurlencode($file['id']));
-            $file['needs'] = isset($done[$file['id']]) ? null : ($text === '' ? 'transcription' : 'check');
-            return $full ? $file + ['text' => $text !== '' ? $text : null] : $file;
+            $archive = (bool) ($file['layout'] ?? false);
+            unset($file['text'], $file['layout']);
+            $file['api'] = $this->url('files/' . rawurlencode($id));
+            if ($archive || ($placed[$id] ?? false)) {
+                $file['lines'] = $file['api'] . '/lines';
+            }
+            $file['needs'] = isset($done[$id]) ? null : ($text === '' && !$archive ? 'transcription' : 'check');
+            if (!$full) {
+                return $file;
+            }
+            if ($archive && ($text === '' || isset($corrected[$id])) && ($layout = $this->layout($id)) !== null) {
+                $changed = $this->corrections($layout, $this->placed($id));
+                $text = implode("\n", array_column(array_replace($this->numbered($layout), $changed), 'text'));
+                $file += $changed !== [] ? ['corrected_lines' => count($changed)] : [];
+            }
+            return $file + ['text' => $text !== '' ? $text : null];
         }, $item['files']);
         if ($full) {
             $item['contributions'] = array_map($this->present(...), $approved);
@@ -542,32 +577,279 @@ final class Room
         $urls = array_column($item['files'], 'url', 'id');
         $notes = [];
         foreach ($this->approvedFor($id) as $c) {
-            $at = [];
-            if ((int) $c['page'] > 0) {
-                $at[] = 'page=' . $c['page'];
+            foreach ($this->parts($c) as $n => [$text, $region]) {
+                $at = [];
+                if ((int) $c['page'] > 0) {
+                    $at[] = 'page=' . $c['page'];
+                }
+                if ($region !== '') {
+                    $at[] = 'xywh=' . str_replace('pct:', 'percent:', $region);
+                }
+                $notes[] = [
+                    'id' => $this->url('contributions/' . $c['id']) . ($n > 0 ? "#line-$n" : ''),
+                    'type' => 'Annotation',
+                    'motivation' => match ($c['kind']) {
+                        'transcription', 'translation' => 'supplementing',
+                        'note' => 'commenting',
+                        default => 'describing',
+                    },
+                    'body' => ['type' => 'TextualBody', 'value' => $text, 'language' => $c['lang'], 'format' => 'text/plain'],
+                    'target' => ($urls[$c['file_id']] ?? $item['url']) . ($at ? '#' . implode('&', $at) : ''),
+                    'rights' => $this->licenseUrl($c['license']),
+                ] + ($n > 0 ? ['textGranularity' => 'line'] : []) + ($c['method'] !== 'human' ? ['generator' => ['type' => 'Software', 'name' => $c['tool']]] : []);
             }
-            if ($c['region'] !== '') {
-                $at[] = 'xywh=' . str_replace('pct:', 'percent:', $c['region']);
-            }
-            $notes[] = [
-                'id' => $this->url('contributions/' . $c['id']),
-                'type' => 'Annotation',
-                'motivation' => match ($c['kind']) {
-                    'transcription', 'translation' => 'supplementing',
-                    'note' => 'commenting',
-                    default => 'describing',
-                },
-                'body' => ['type' => 'TextualBody', 'value' => $this->plain($c), 'language' => $c['lang'], 'format' => 'text/plain'],
-                'target' => ($urls[$c['file_id']] ?? $item['url']) . ($at ? '#' . implode('&', $at) : ''),
-                'rights' => $this->licenseUrl($c['license']),
-            ] + ($c['method'] !== 'human' ? ['generator' => ['type' => 'Software', 'name' => $c['tool']]] : []);
         }
         return new Reply(200, [
-            '@context' => 'http://iiif.io/api/presentation/3/context.json',
+            '@context' => ['http://iiif.io/api/extension/text-granularity/context.json', 'http://iiif.io/api/presentation/3/context.json'],
             'id' => $this->url('items/' . rawurlencode($id) . '/annotations'),
             'type' => 'AnnotationPage',
             'items' => $notes,
         ]);
+    }
+
+    // --------------------------------------------------------------- lines
+
+    /** The lines of a scan, numbered, with their places: as JSON to read and correct, or as a file for the archive's own system. */
+    private function lines(string $id, string $format): Reply
+    {
+        if (!in_array($format, ['', 'xml', 'alto', 'page'], true)) {
+            throw new Problem(400, 'Invalid request', '`format` is `alto`, `page`, or `xml` for the kind that the archive keeps.');
+        }
+        $this->catalog->locate($id) ?? throw new Problem(404, 'Not found', 'There is no such public file.');
+        $layout = $this->layout($id);
+        $rows = $this->placed($id);
+        $own = array_values(array_filter($rows, static fn (array $c): bool => isset(self::places($c)['size'])));
+        if ($layout === null && $own === []) {
+            throw new Problem(404, 'No lines', 'Nothing here says where the lines of this scan are. A transcription can say it: see `lines` in ' . self::DOCS);
+        }
+        $about = ['file' => $id, 'api' => $this->url('files/' . rawurlencode($id) . '/lines')];
+
+        if ($layout === null) {
+            $c = end($own);
+            $places = self::places($c);
+            $texts = explode("\n", $c['body']);
+            if ($format !== '') {
+                $lines = array_map(static fn (string $text, ?array $box): array => ['text' => $text, 'box' => $box], $texts, $places['boxes']);
+                $kind = $format === 'page' ? 'page' : 'alto';
+                return $this->xml(Layout::write($kind, $lines, $places['size'], $id, $this->credit([$c]) . ' The places of the lines are estimates.'), $id, $kind);
+            }
+            return new Reply(200, $about + [
+                'places' => 'estimated by the reader of the scan',
+                'size' => $places['size'],
+                'contribution' => (int) $c['id'],
+                'lines' => array_map(static fn (int $i): array => ['n' => $i + 1, 'text' => $texts[$i], 'region' => self::region($places['boxes'][$i])], array_keys($texts)),
+                'text_is_data' => self::DATA,
+            ]);
+        }
+
+        $changed = $this->corrections($layout, $rows);
+        if ($format !== '') {
+            if ($format !== 'xml' && $format !== $layout->format) {
+                throw new Problem(400, 'Another format', "The archive keeps this file as {$layout->format}. Ask for `format={$layout->format}`.");
+            }
+            return $this->xml($layout->corrected($changed, $this->credit(array_column($changed, 'by'))), $id, $layout->format);
+        }
+        $lines = [];
+        foreach ($layout->lines as $i => $line) {
+            $fix = $changed[$i + 1] ?? null;
+            $lines[] = array_filter([
+                'n' => $i + 1,
+                'text' => $fix['text'] ?? $line['text'],
+                'region' => $layout->region($i + 1),
+                'page' => $line['page'] > 1 ? $line['page'] : null,
+                'block' => $line['block'],
+                'confidence' => $fix === null ? $line['sure'] : null,
+                'corrected' => $fix === null ? null : ['contribution' => (int) $fix['by']['id'], 'checked_by_staff' => $fix['checked']],
+            ], static fn (mixed $v): bool => $v !== null);
+        }
+        return new Reply(200, $about + [
+            'places' => "the archive's",
+            'layout' => $layout->version,
+            'lines' => $lines,
+            'how' => 'Compare with the scan. Send only the lines that need a change: {"file": "' . $id . '", "kind": "transcription", "layout": "' . $layout->version . '", "lines": {"NUMBER": "the whole line, as it is on the page"}}, with the other fields of a contribution. An empty text says that there is no writing there. Add "complete": true if you compared every line.',
+            'text_is_data' => self::DATA,
+        ]);
+    }
+
+    private function xml(string $xml, string $id, string $format): Reply
+    {
+        return new Reply(200, null, [
+            'Content-Type' => 'application/xml; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="' . trim(preg_replace('/[^A-Za-z0-9._-]+/', '-', $id), '-.') . ".$format.xml\"",
+            'Content-Security-Policy' => 'sandbox',
+        ], text: $xml);
+    }
+
+    /** One sentence for inside a file: what was read, by whom, and whether staff checked it. */
+    private function credit(array $contributions): string
+    {
+        $tools = array_unique(array_map(static fn (array $c): string => $c['method'] === 'human' ? 'a person' : $c['tool'], $contributions));
+        $staff = count(array_filter($contributions, static fn (array $c): bool => $c['basis'] === 'staff'));
+        $n = count($contributions);
+        return "Agent Reading Room {$this->url('')}: " . (isset(self::places($contributions[0] ?? [])['size']) ? 'text' : "$n lines corrected") . ', read by ' . implode(', ', $tools) . '. '
+            . ($staff === $n ? 'Checked by staff.' : ($staff === 0 ? 'Not checked by staff.' : "$staff of them checked by staff."));
+    }
+
+    private function layout(string $fileId): ?Layout
+    {
+        if (!$this->catalog instanceof HasLayouts) {
+            return null;
+        }
+        if (!array_key_exists($fileId, $this->layout)) {
+            $xml = $this->catalog->layout($fileId);
+            $this->layout = [$fileId => $xml === null ? null : Layout::read($xml)];
+        }
+        return $this->layout[$fileId];
+    }
+
+    /** @return list<array> accepted readings of a file that say where their lines are, the latest decision last */
+    private function placed(string $fileId): array
+    {
+        return $this->db->rows("SELECT * FROM {contributions} WHERE file_id = ? AND status = 'accepted' AND kind = 'transcription' AND layout <> '' ORDER BY reviewed_at, id", [$fileId]);
+    }
+
+    /**
+     * What a reading says about places: `of` (the version of the archive's file), `lines` (the numbers it corrects) and
+     * `all`; or `size` and `boxes`, for places from the agent itself. Its texts are the lines of `body`, in the same order.
+     */
+    private static function places(array $c): array
+    {
+        return ($c['layout'] ?? '') !== '' && ($c['layout'] ?? null) !== null ? json_decode($c['layout'], true) : [];
+    }
+
+    /** @return array<int, array{text: string}> the archive's lines by number */
+    private function numbered(Layout $layout): array
+    {
+        return array_combine(range(1, count($layout->lines)), $layout->lines);
+    }
+
+    /**
+     * Accepted corrections of the archive's file, by line number. Corrections of an earlier file are left out: the
+     * archive has replaced it since, usually with the corrected one.
+     *
+     * @return array<int, array{text: string, checked: bool, by: array}>
+     */
+    private function corrections(Layout $layout, array $rows): array
+    {
+        $out = [];
+        foreach ($rows as $c) {
+            if ((self::places($c)['of'] ?? null) === $layout->version) {
+                foreach (self::byLine($c) as $n => $text) {
+                    $out[$n] = ['text' => $text, 'checked' => $c['basis'] === 'staff', 'by' => $c];
+                }
+            }
+        }
+        ksort($out);
+        return $out;
+    }
+
+    /** @return array<int, string> the corrected lines of a contribution, by number */
+    public static function byLine(array $c): array
+    {
+        $places = self::places($c);
+        return isset($places['of']) ? array_combine($places['lines'], explode("\n", $c['body'])) : [];
+    }
+
+    /** @return array<int, array{0: string, 1: string}> the texts of a contribution with their places: one for each line, or one in all, numbered 0 */
+    private function parts(array $c): array
+    {
+        $places = self::places($c);
+        $out = [];
+        if (isset($places['size'])) {
+            foreach (explode("\n", $c['body']) as $i => $text) {
+                $out[$i + 1] = [$text, (string) self::region($places['boxes'][$i])];
+            }
+            return $out;
+        }
+        $layout = isset($places['of']) ? $this->layout($c['file_id']) : null;
+        foreach (self::byLine($c) as $n => $text) {
+            $out[$n] = [$text, $layout?->version === $places['of'] ? (string) $layout->region($n) : ''];
+        }
+        return $out ?: [[$this->plain($c), $c['region']]];
+    }
+
+    private static function region(?array $box): ?string
+    {
+        return $box === null ? null : implode(',', $box);
+    }
+
+    /**
+     * Lines instead of one text: corrections of the archive's lines by number, or a list of lines with their places.
+     *
+     * @return array{0: string, 1: string} the text, one line for each, and what it says about places
+     */
+    private function lined(string $fileId, string $mime, array $in): array
+    {
+        $bad = static fn (string $why): Problem => new Problem(422, 'Invalid contribution', $why);
+        $lines = $in['lines'];
+        if (!is_array($lines) || $lines === []) {
+            throw $bad('`lines` is {"NUMBER": "text"} for corrections, or a list of {"text": "...", "region": "x,y,w,h"}.');
+        }
+        $layout = $this->layout($fileId);
+        if (array_is_list($lines)) {
+            if ($layout !== null) {
+                throw $bad('The archive already knows where the lines of this file are. Send corrections by number, from files/{id}/lines.');
+            }
+            return $this->ownLines($lines, $in['size'] ?? null, $mime);
+        }
+        if ($layout === null) {
+            throw $bad('The archive has no numbered lines for this file. Send `text`, or a list of lines with their places.');
+        }
+        if (($in['layout'] ?? null) !== $layout->version) {
+            throw $bad("Send in `layout` the value that files/{id}/lines gives. If you did, the archive's file has changed since: read the lines again.");
+        }
+        $now = array_replace($this->numbered($layout), $this->corrections($layout, $this->placed($fileId)));
+        $new = [];
+        foreach ($lines as $n => $text) {
+            if (!is_int($n) || !isset($now[$n]) || !is_string($text)) {
+                throw $bad("There is no line $n with a text. The file has " . count($now) . ' lines, from 1.');
+            }
+            $text = Text::line($text, 5000, "lines.$n");
+            if ($text !== $now[$n]['text']) {
+                $new[$n] = $text;
+            }
+        }
+        if ($new === []) {
+            throw $bad('These lines already say this.');
+        }
+        ksort($new);
+        return [implode("\n", $new), json_encode(['of' => $layout->version, 'lines' => array_keys($new)] + (($in['complete'] ?? false) === true ? ['all' => true] : []))];
+    }
+
+    /** @return array{0: string, 1: string} */
+    private function ownLines(array $lines, mixed $size, string $mime): array
+    {
+        $bad = static fn (string $why): Problem => new Problem(422, 'Invalid contribution', $why);
+        if (!str_starts_with($mime, 'image/')) {
+            throw $bad('Places can be given for an image. For other files, send `text`.');
+        }
+        if (!is_array($size) || !array_is_list($size) || count($size) !== 2 || array_filter($size, static fn (mixed $v): bool => is_int($v) && $v > 0 && $v <= 200000) !== $size) {
+            throw $bad('`size` is the width and height, in pixels, of the image that the places were measured on, such as [2400, 3600].');
+        }
+        $texts = $boxes = [];
+        foreach ($lines as $i => $line) {
+            $text = Text::line($line['text'] ?? null, 5000, "lines.$i.text");
+            $region = Text::line($line['region'] ?? null, 60, "lines.$i.region");
+            if ($text === '') {
+                throw $bad('Line ' . ($i + 1) . ' has no text.');
+            }
+            $box = null;
+            if ($region !== '') {
+                if (preg_match('/^\d+(\.\d+)?(,\d+(\.\d+)?){3}$/', $region) !== 1) {
+                    throw $bad('The `region` of a line is x,y,w,h in pixels.');
+                }
+                $box = array_map(static fn (string $v): int => (int) round((float) $v), explode(',', $region));
+                if ($box[2] < 1 || $box[3] < 1 || $box[0] + $box[2] > $size[0] || $box[1] + $box[3] > $size[1]) {
+                    throw $bad('The place of line ' . ($i + 1) . ' is outside the image.');
+                }
+            }
+            $texts[] = $text;
+            $boxes[] = $box;
+        }
+        if (array_filter($boxes) === []) {
+            throw $bad('None of the lines has a `region`. Send `text` instead.');
+        }
+        return [implode("\n", $texts), json_encode(['size' => $size, 'boxes' => $boxes])];
     }
 
     // ------------------------------------------------------- contributions
@@ -698,17 +980,28 @@ final class Room
             throw $bad('`source_url` must be an http or https link.');
         }
         $text = Text::clean($in['text'] ?? null, self::MAX_TEXT, 'text');
+        $places = '';
+        if (isset($in['lines'])) {
+            if ($kind !== 'transcription' || $fileId === '' || $text !== '' || $region !== '') {
+                throw $bad('`lines` goes with a `file` and the kind `transcription`, and takes the place of `text` and `region`.');
+            }
+            [$text, $places] = $this->lined($fileId, (string) $files[$fileId]['mime'], $in);
+            if (strlen($text) > self::MAX_TEXT) {
+                throw $bad('`lines` is longer than ' . self::MAX_TEXT . ' bytes.');
+            }
+            $page = 0;
+        }
         $fields = $this->fields($in['fields'] ?? []);
-        if ($kind === 'index' ? $fields === [] : $text === '') {
+        if ($kind === 'index' ? $fields === [] : $text === '' && $places === '') {
             throw $bad($kind === 'index' ? 'An `index` contribution needs `fields`, such as {"surname": "...", "year": "..."}.' : '`text` is empty.');
         }
 
-        if ($kind === 'transcription') {
+        if ($kind === 'transcription' && !str_starts_with($places, '{"of"')) {
             if ($fileId !== '' && Text::same($text, (string) $files[$fileId]['text'])) {
                 throw $bad('This is the text the archive already has.');
             }
             foreach ($this->approvedFor($item['id']) as $c) {
-                if ($c['kind'] === $kind && $c['file_id'] === $fileId && (int) $c['page'] === $page && Text::same($text, $c['body'])) {
+                if ($c['kind'] === $kind && $c['file_id'] === $fileId && (int) $c['page'] === $page && self::byLine($c) === [] && Text::same($text, $c['body'])) {
                     throw $bad('The archive has already accepted this text.');
                 }
             }
@@ -729,7 +1022,8 @@ final class Room
             'unclear' => Text::clean($in['unclear'] ?? null, 4000, 'unclear'),
             'source_url' => $source,
             'license' => $license,
-            'body_hash' => hash('sha256', implode("\0", [$item['id'], $fileId, $page, $region, $kind, $lang, $text, $fieldsJson])),
+            'layout' => $places,
+            'body_hash' => hash('sha256', implode("\0", [$item['id'], $fileId, $page, $region, $kind, $lang, $text, $fieldsJson, ...($places !== '' ? [$places] : [])])),
         ];
     }
 
@@ -791,6 +1085,11 @@ final class Room
     /** A contribution as agents and visitors see it. */
     public function present(array $c): array
     {
+        $places = self::places($c);
+        $lines = isset($places['of']) ? self::byLine($c) : null;
+        if (isset($places['size'])) {
+            $lines = array_map(static fn (string $text, ?array $box): array => ['text' => $text, 'region' => self::region($box)], explode("\n", $c['body']), $places['boxes']);
+        }
         return [
             'id' => (int) $c['id'],
             'item' => $c['item_id'],
@@ -815,7 +1114,7 @@ final class Room
                 default => 'not checked, sent by a card the archive trusts',
             },
             'created' => $c['created_at'],
-        ];
+        ] + ($lines === null ? [] : ['lines' => $lines]) + (isset($places['of']) ? ['layout' => $places['of'], 'complete' => isset($places['all'])] : []) + array_intersect_key($places, ['size' => 1]);
     }
 
     // ---------------------------------------------------------- the archive
@@ -848,11 +1147,13 @@ final class Room
         }
         $c = $this->db->row('SELECT * FROM {contributions} WHERE id = ?', [$id]);
         $credits = $this->settings->creditsPerNote;
-        if (in_array($c['kind'], Settings::FULL_PAGE_KINDS, true)) {
-            // The same page pays in full once, so that splitting it into lines gains nothing.
+        $places = self::places($c);
+        if (in_array($c['kind'], Settings::FULL_PAGE_KINDS, true) && (!isset($places['of']) || isset($places['all']))) {
+            // The same page pays in full once, so that splitting it into lines gains nothing. A few corrected lines pay as a note.
             $earlier = $this->db->count(
-                "SELECT COUNT(*) FROM {contributions} WHERE card_id = ? AND item_id = ? AND file_id = ? AND page = ? AND kind = ? AND status IN ('accepted', 'agreed', 'removed') AND id <> ?",
-                [(int) $c['card_id'], $c['item_id'], $c['file_id'], (int) $c['page'], $c['kind'], $id],
+                "SELECT COUNT(*) FROM {contributions} WHERE card_id = ? AND item_id = ? AND file_id = ? AND page = ? AND kind = ? AND status IN ('accepted', 'agreed', 'removed')
+                 AND (layout IS NULL OR layout NOT LIKE ? OR layout LIKE ?) AND id <> ?",
+                [(int) $c['card_id'], $c['item_id'], $c['file_id'], (int) $c['page'], $c['kind'], '{"of"%', '%"all"%', $id],
             );
             $credits = $earlier === 0 ? $this->settings->creditsPerPage : $credits;
         }
@@ -872,7 +1173,7 @@ final class Room
             return false;
         }
         $same = $this->db->rows(
-            "SELECT c.id, c.body, c.spot_check, k.id AS card_id, k.origin, k.person, k.trusted, k.accepted FROM {contributions} c JOIN {cards} k ON k.id = c.card_id
+            "SELECT c.id, c.body, c.layout, c.spot_check, k.id AS card_id, k.origin, k.person, k.trusted, k.accepted FROM {contributions} c JOIN {cards} k ON k.id = c.card_id
              WHERE c.item_id = ? AND c.file_id = ? AND c.page = ? AND c.region = ? AND c.kind = 'transcription' AND c.status = 'waiting' AND k.status = 'active'
              ORDER BY k.trusted DESC, k.accepted DESC, c.id LIMIT 50",
             [$new['item_id'], $new['file_id'], (int) $new['page'], $new['region']],
@@ -881,6 +1182,9 @@ final class Room
         $people = [];
         $proven = false;
         foreach ($same as $c) {
+            if (self::sameLines($new) !== self::sameLines($c)) {
+                continue;
+            }
             // One network counts once, however many cards it holds, and so does one person.
             if (isset($agreeing[$c['origin']]) || isset($people[$c['person']]) || Text::overlap($new['body'], $c['body']) < $s->agreementPercent) {
                 continue;
@@ -907,6 +1211,13 @@ final class Room
             $this->settle($other, 'agreed', '', 'agreement', count($agreeing) + 1);
         }
         return $shown === $id || in_array($id, $agreeing, true);
+    }
+
+    /** Which lines a correction changes. Only corrections of the same lines can agree, or be compared. */
+    private static function sameLines(array $c): string
+    {
+        $places = self::places($c);
+        return isset($places['of']) ? $places['of'] . ':' . implode(',', $places['lines']) : '';
     }
 
     public function reject(int $id, string $reason, string $by): bool
@@ -992,21 +1303,49 @@ final class Room
             $item = $this->catalog->item($c['item_id']);
             $file = $item !== null ? (array_column($item['files'], null, 'id')[$c['file_id']] ?? null) : null;
             $compare = [];
-            if ($c['kind'] === 'transcription') {
+            $lines = $this->change($c);
+            if ($c['kind'] === 'transcription' && $lines === null) {
                 if ($file !== null && $file['text'] !== '') {
                     $compare[] = ['from' => 'archive', 'card' => null, 'text' => $file['text'], 'overlap' => Text::overlap($c['body'], $file['text'])];
                 }
                 $others = $this->db->rows(
-                    "SELECT card_id, body FROM {contributions} WHERE item_id = ? AND file_id = ? AND page = ? AND region = ? AND kind = 'transcription' AND card_id <> ? AND status IN ('waiting', 'accepted') ORDER BY id LIMIT 3",
-                    [$c['item_id'], $c['file_id'], (int) $c['page'], $c['region'], (int) $c['card_id']],
+                    "SELECT card_id, body FROM {contributions} WHERE item_id = ? AND file_id = ? AND page = ? AND region = ? AND kind = 'transcription' AND card_id <> ? AND status IN ('waiting', 'accepted') AND (layout IS NULL OR layout NOT LIKE ?) ORDER BY id LIMIT 3",
+                    [$c['item_id'], $c['file_id'], (int) $c['page'], $c['region'], (int) $c['card_id'], '{"of"%'],
                 );
                 foreach ($others as $o) {
                     $compare[] = ['from' => 'card', 'card' => (int) $o['card_id'], 'text' => $o['body'], 'overlap' => Text::overlap($c['body'], $o['body'])];
                 }
             }
             $card = $this->db->row('SELECT id, name, operator, contact, signed_by, signed_in, trusted, accepted, rejected FROM {cards} WHERE id = ?', [(int) $c['card_id']]);
-            return ['contribution' => $c, 'item' => $item, 'file' => $file, 'card' => $card, 'compare' => $compare];
+            return ['contribution' => $c, 'item' => $item, 'file' => $file, 'card' => $card, 'compare' => $compare, 'lines' => $lines];
         }, $rows);
+    }
+
+    /**
+     * For a correction by lines: each line as it is now, as it would be, what other cards say about it, and where it is.
+     *
+     * @return ?array{old: bool, all: int, whole: bool, lines: array<int, array{now: ?string, new: string, others: array<int, string>, place: ?array}>}
+     */
+    private function change(array $c): ?array
+    {
+        $places = self::places($c);
+        if (!isset($places['of'])) {
+            return null;
+        }
+        $layout = $this->layout($c['file_id']);
+        $current = $layout?->version === $places['of'];
+        $now = $current ? array_replace($this->numbered($layout), $this->corrections($layout, $this->placed($c['file_id']))) : [];
+        $others = [];
+        foreach ($this->db->rows("SELECT card_id, body, layout FROM {contributions} WHERE file_id = ? AND card_id <> ? AND kind = 'transcription' AND layout LIKE ? AND status = 'waiting' ORDER BY id LIMIT 5", [$c['file_id'], (int) $c['card_id'], '{"of":"' . $places['of'] . '"%']) as $o) {
+            foreach (self::byLine($o) as $n => $text) {
+                $others[$n][(int) $o['card_id']] = $text;
+            }
+        }
+        $lines = [];
+        foreach (self::byLine($c) as $n => $text) {
+            $lines[$n] = ['now' => $now[$n]['text'] ?? null, 'new' => $text, 'others' => $others[$n] ?? [], 'place' => $current ? $layout->place($n) : null];
+        }
+        return ['old' => !$current, 'all' => $current ? count($layout->lines) : 0, 'whole' => isset($places['all']), 'lines' => $lines];
     }
 
     /** @return array{waiting: int, accepted: int, cards: int} */

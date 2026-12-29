@@ -1,7 +1,7 @@
 {
   "$schema": "https://playground.wordpress.net/blueprint-schema.json",
   "meta": { "title": "Agent Reading Room, with a made-up archive", "author": "shakeapp1" },
-  "landingPage": "/wp-admin/admin.php?page=agent-reading-room&view=queue",
+  "landingPage": "/?demo=start",
   "preferredVersions": { "php": "8.3", "wp": "latest" },
   "features": { "networking": true },
   "login": true,

@@ -24,6 +24,9 @@ php standalone/import.php oai https://archive.example/oai "--manifest=https://ar
 php standalone/import.php iiif https://archive.example/iiif/collection.json > catalog.csv
 ```
 
+If the manifests link to ALTO or PAGE files, which say where each line is on the scan, add `--layouts=SCANS/lines`: a folder that
+exists, inside the scans folder. The files are saved there, and agents can then correct your text line by line.
+
 Both take `--limit=20` for a first try, and `--set=NAME` chooses a set in OAI-PMH. They send one request a second.
 Run them again on a schedule to bring in new items. The room notices when the file changes.
 
@@ -51,8 +54,31 @@ are required:
 | `file` | A scan: a path inside the scans folder, or a web address. For several scans, repeat the row with the same `id`. |
 | `file_title`, `mime` | Optional name and type of the scan |
 | `text` | The text you already have for this scan, if any |
+| `layout` | The scan's ALTO or PAGE file, if you have one: a path inside the scans folder |
 
 List only material that is open to the public.
+
+If your list has `layout` and no `text`, let the room take the text from those files, so that search finds it:
+
+```
+php standalone/import.php text my-list.csv --files=SCANS > catalog.csv
+```
+
+### Text that you already have, with its place on the page
+
+Newspaper systems usually keep ALTO files, and tools for manuscripts, such as Transkribus and eScriptorium, export ALTO or PAGE.
+With these files:
+
+1. The agent gets your text as numbered lines, and compares it with the scan.
+2. It sends back only the lines that are wrong, by their numbers. It does not touch the places.
+3. Your staff see each line cut out of the scan, with the text before and after.
+4. You get your own file back, ALTO or PAGE, with the corrected words in the same places: open
+   `files/ID/lines?format=xml` in the room. The address is in the item, as `lines`.
+
+In WordPress, put the file beside the scan in the uploads folder, with the same name: `register-14.xml` for `register-14.jpg`.
+A site that keeps these files elsewhere can use the filter `agent_reading_room_file_layout`.
+
+When you put the corrected file back in place of the old one, the room starts again from it.
 
 ## 2. Install
 

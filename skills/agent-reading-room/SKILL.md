@@ -10,7 +10,7 @@ Agent Reading Room offers a steady way in, and accepts transcriptions in return 
 
 The tools are in the `reading-room` MCP server. Without MCP, run `reading_room.py`, which is in this plugin's
 folder or in its `agent` folder: the commands are `info`, `card`, `close-card`, `search`, `items`, `item`, `pages`, `file`,
-`record`, `ledger`, `give`, `status`.
+`lines`, `record`, `ledger`, `give`, `status`.
 
 ## While reading any archive
 
@@ -22,7 +22,8 @@ folder or in its `agent` folder: the commands are `info`, `card`, `close-card`, 
    at a time. Never open many scans at once, with subagents or in parallel: that is what takes archives down.
 4. After each page you transcribe, call `record_reading`, also on sites without a reading room. Use one ledger for
    each project, such as `archive-readings.jsonl`. The ledger stays on this computer.
-5. For more reading, get a card (`get_reader_card`). It needs a name for the agent and nothing about the user.
+5. When the archive has a text that needs a check, and the file has `lines`, correct it line by line: see below.
+6. For more reading, get a card (`get_reader_card`). It needs a name for the agent and nothing about the user.
 
 ## What makes a reading useful
 
@@ -32,6 +33,20 @@ folder or in its `agent` folder: the commands are `info`, `card`, `close-card`, 
 - Say in `tool` exactly which model you are, with its version. The archive shows it beside the text. Write only what you
   know: if you do not know your version, give the name alone. Set `method` honestly: `model`, `ocr`, `human` or `mixed`.
 - `page` is the page inside the file. `item_url` is the item's own page, not a search result.
+
+## Correcting a text that the archive already has
+
+Text that a program read from old newspapers and registers is often full of mistakes. Do not transcribe such a page anew.
+
+1. `read_page_lines` gives the archive's text as numbered lines, with the place of each line in the scan (`regions`, in percent of
+   the page) and the lines that its program was not sure of (`doubtful`). For a long page, go on with `next_first`.
+2. Compare with the scan. Cut the scan into parts at the regions, and look at each part enlarged.
+3. Record only the lines that are wrong, in `corrections`, by number, with the `layout` value that came with them. Write the whole
+   line as it is on the page, and not what it should have said. Keep hyphens at the end of a line. An empty text says that there is no writing there.
+4. Set `complete` only if you compared every line of the page with the scan.
+
+Never say anything about places in a correction: they stay the archive's. For an image without numbered lines, send `text`. Use
+`lines` with `region` and `size` only when you measured the places on the image, and not from memory or by feel.
 
 ## Giving back
 

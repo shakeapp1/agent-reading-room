@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<alto xmlns="http://www.loc.gov/standards/alto/ns-v2#">
+ <Description><MeasurementUnit>pixel</MeasurementUnit><OCRProcessing ID="OCR1"><ocrProcessingStep><processingSoftware><softwareName>Old OCR</softwareName></processingSoftware></ocrProcessingStep></OCRProcessing></Description>
+ <Layout><Page ID="P1" PHYSICAL_IMG_NR="1" WIDTH="800" HEIGHT="1000"><PrintSpace HPOS="0" VPOS="0" WIDTH="800" HEIGHT="1000">
+  <TextBlock ID="B1" HPOS="290" VPOS="100" WIDTH="500" HEIGHT="190">
+   <TextLine ID="L1" HPOS="690" VPOS="100" WIDTH="100" HEIGHT="40"><String ID="S1" CONTENT="דבר" HPOS="700" VPOS="100" WIDTH="90" HEIGHT="40" WC="0.99"/><String ID="S2" CONTENT="," HPOS="690" VPOS="100" WIDTH="8" HEIGHT="40" WC="0.5"/><SP HPOS="680" VPOS="100" WIDTH="10"/></TextLine>
+   <TextLine ID="L2" HPOS="290" VPOS="150" WIDTH="480" HEIGHT="40"><String ID="S3" CONTENT="הועידה" HPOS="650" VPOS="150" WIDTH="120" HEIGHT="40" WC="0.9"/><SP HPOS="640" VPOS="150" WIDTH="10"/><String ID="S4" CONTENT="קיבלח" HPOS="540" VPOS="150" WIDTH="100" HEIGHT="40" WC="0.4"/><SP HPOS="530" VPOS="150" WIDTH="10"/><String ID="S5" CONTENT="אתכרוז" HPOS="290" VPOS="150" WIDTH="240" HEIGHT="40" WC="0.5"/></TextLine>
+   <TextLine ID="L3" HPOS="550" VPOS="200" WIDTH="220" HEIGHT="40"><String ID="S6" CONTENT="ההנהלה" HPOS="650" VPOS="200" WIDTH="120" HEIGHT="40"/><SP HPOS="640" VPOS="200" WIDTH="10"/><String ID="S7" CONTENT="הציו" HPOS="560" VPOS="200" WIDTH="80" HEIGHT="40" SUBS_TYPE="HypPart1" SUBS_CONTENT="הציונית"/><HYP CONTENT="-"/></TextLine>
+   <TextLine ID="L4" HPOS="590" VPOS="250" WIDTH="180" HEIGHT="40"><String ID="S8" CONTENT="נית" HPOS="710" VPOS="250" WIDTH="60" HEIGHT="40" SUBS_TYPE="HypPart2" SUBS_CONTENT="הציונית"/><SP HPOS="700" VPOS="250" WIDTH="10"/><String ID="S9" CONTENT="נענתה" HPOS="590" VPOS="250" WIDTH="110" HEIGHT="40"/></TextLine>
+  </TextBlock></PrintSpace></Page></Layout>
+</alto>

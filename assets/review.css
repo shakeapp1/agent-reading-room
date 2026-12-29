@@ -12,6 +12,13 @@
 .arr-read details .arr-text { background: #f6f7f7; padding: .75rem; margin-block-start: .5rem; }
 .arr-unclear { background: #fcf9e8; padding: .5rem .75rem; }
 .arr-fields th { text-align: start; padding: .2rem 0; padding-inline-end: 1rem; }
+.arr-lines { list-style-position: inside; margin: 0; padding: 0; max-block-size: 48rem; overflow: auto; }
+.arr-lines li { padding-block: .75rem; border-block-start: 1px solid #dcdcde; }
+.arr-lines svg { display: block; inline-size: 100%; max-block-size: 9rem; margin-block: .25rem; background: #f0f0f1; }
+.arr-lines p { margin: .25rem 0; display: grid; grid-template-columns: 6rem 1fr; gap: .5rem; font-size: 1.05rem; overflow-wrap: anywhere; }
+.arr-lines span { color: #50575e; font-size: .85rem; align-self: center; }
+.arr-lines del { background: #fcf0f1; color: #8a2424; }
+.arr-lines ins { background: #edfaef; color: #00450c; }
 .arr-entry footer form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
 .arr-entry footer label { margin-inline-start: auto; }
 .arr-batch { background: #fff; border: 1px solid #c3c4c7; padding: .5rem 1rem 1rem; max-inline-size: 90rem; box-sizing: border-box; }

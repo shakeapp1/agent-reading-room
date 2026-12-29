@@ -41,6 +41,12 @@ try {
     if ($isNew) {
         chmod($database, 0600);
         $db->install();
+        $db->run('PRAGMA user_version = 2');
+    } elseif ($db->count('PRAGMA user_version') < 2) {
+        $db->transaction(static function () use ($db): void {
+            $db->update();
+            $db->run('PRAGMA user_version = 2');
+        });
     }
     $keyFile = $database . '.key';
     if (!is_file($keyFile)) {

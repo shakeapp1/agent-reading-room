@@ -6,8 +6,9 @@ namespace ReadingRoom;
 /**
  * Published WordPress posts as archive items, with the images, PDFs and recordings that belong to them.
  * A file id is "<post>-<attachment>". The archive's own text of a scan is the Description field of its media item.
+ * The ALTO or PAGE file of register-14.jpg is register-14.xml, in the same folder.
  */
-final class WpCatalog implements Catalog
+final class WpCatalog implements Catalog, HasLayouts
 {
     /** @param list<string> $types post types that hold archive items */
     public function __construct(private readonly \wpdb $wpdb, private readonly array $types)
@@ -92,11 +93,34 @@ final class WpCatalog implements Catalog
             return null;
         }
         $id = (int) $m[2];
-        $path = wp_attachment_is_image($id) ? wp_get_original_image_path($id) : get_attached_file($id);
-        if (!is_string($path) || !is_file($path)) {
+        $path = self::path($id);
+        if (!is_file($path)) {
             return ['redirect' => (string) wp_get_attachment_url($id)];
         }
         return ['path' => $path, 'mime' => wp_check_filetype($path)['type'] ?: (string) get_post_mime_type($id)];
+    }
+
+    public function layout(string $fileId): ?string
+    {
+        if ($this->locate($fileId) === null) {
+            return null;
+        }
+        $path = self::layoutPath(get_post((int) substr($fileId, strpos($fileId, '-') + 1)));
+        return $path === '' ? null : ((string) file_get_contents($path) ?: null);
+    }
+
+    /** The scan as it was uploaded: WordPress makes a smaller copy of a large image. */
+    private static function path(int $id): string
+    {
+        return (string) (wp_attachment_is_image($id) ? wp_get_original_image_path($id) : get_attached_file($id));
+    }
+
+    private static function layoutPath(\WP_Post $media): string
+    {
+        $path = preg_replace('/\.[^.\/]+$/', '', self::path($media->ID)) . '.xml';
+        /** Lets a site keep the ALTO or PAGE files of its scans in another place. */
+        $path = (string) apply_filters('agent_reading_room_file_layout', $path, $media);
+        return is_file($path) ? $path : '';
     }
 
     /** @return list<int> media items attached to a post, chosen as its image, or placed in its text */
@@ -133,6 +157,6 @@ final class WpCatalog implements Catalog
             'mime' => $mime,
             'url' => (string) wp_get_attachment_url($id),
             'text' => trim(wp_strip_all_tags((string) apply_filters('agent_reading_room_file_text', $media->post_content, $media))),
-        ];
+        ] + (self::layoutPath($media) !== '' ? ['layout' => true] : []);
     }
 }

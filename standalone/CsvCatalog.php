@@ -4,13 +4,13 @@ declare(strict_types=1);
 namespace ReadingRoom;
 
 /**
- * A collection listed in a CSV file with the columns: id, title, url, description, date, updated, file, file_title, mime, text.
+ * A collection listed in a CSV file with the columns: id, title, url, description, date, updated, file, file_title, mime, text, layout.
  * An item with several scans has one row for each scan, with the same id. `file` is a path inside the
- * scans folder, or a web address. The list is copied into the database whenever the CSV file changes.
+ * scans folder, or a web address. `layout` is the path of its ALTO or PAGE file inside the scans folder. The list is copied into the database whenever the CSV file changes.
  */
-final class CsvCatalog implements Catalog
+final class CsvCatalog implements Catalog, HasLayouts
 {
-    private const COLUMNS = ['id', 'title', 'url', 'description', 'date', 'updated', 'file', 'file_title', 'mime', 'text'];
+    private const COLUMNS = ['id', 'title', 'url', 'description', 'date', 'updated', 'file', 'file_title', 'mime', 'text', 'layout'];
     private const TYPES = [
         'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'gif' => 'image/gif', 'webp' => 'image/webp',
         'tif' => 'image/tiff', 'tiff' => 'image/tiff', 'jp2' => 'image/jp2', 'pdf' => 'application/pdf', 'mp3' => 'audio/mpeg', 'wav' => 'audio/wav',
@@ -27,7 +27,7 @@ final class CsvCatalog implements Catalog
     /** Reads the CSV file again if it changed. */
     public function refresh(): void
     {
-        $stamp = filesize($this->csv) . '-' . filemtime($this->csv);
+        $stamp = filesize($this->csv) . '-' . filemtime($this->csv) . '-' . Room::VERSION;
         $this->db->run('CREATE TABLE IF NOT EXISTS {catalog_state} (stamp TEXT NOT NULL, sites TEXT NOT NULL)');
         if (($this->db->row('SELECT stamp FROM {catalog_state}')['stamp'] ?? '') === $stamp) {
             return;
@@ -38,7 +38,7 @@ final class CsvCatalog implements Catalog
             }
             $this->db->run('CREATE TABLE {catalog_state} (stamp TEXT NOT NULL, sites TEXT NOT NULL)');
             $this->db->run('CREATE TABLE {items} (n INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, reference TEXT NOT NULL UNIQUE, title TEXT, url TEXT, description TEXT, date TEXT, updated TEXT)');
-            $this->db->run('CREATE TABLE {files} (n INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, item_id TEXT NOT NULL, place TEXT NOT NULL, title TEXT NOT NULL, mime TEXT NOT NULL, body TEXT NOT NULL)');
+            $this->db->run('CREATE TABLE {files} (n INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, item_id TEXT NOT NULL, place TEXT NOT NULL, title TEXT NOT NULL, mime TEXT NOT NULL, body TEXT NOT NULL, layout TEXT NOT NULL)');
             $this->db->run('CREATE INDEX {files}_item ON {files} (item_id)');
             $this->db->run('CREATE INDEX {items}_url ON {items} (url)');
             $this->db->run('INSERT INTO {catalog_state} (stamp, sites) VALUES (?, ?)', [$stamp, json_encode($this->load(), JSON_UNESCAPED_SLASHES)]);
@@ -93,6 +93,7 @@ final class CsvCatalog implements Catalog
                     'title' => $row['file_title'] !== '' ? $row['file_title'] : basename($row['file']),
                     'mime' => $row['mime'] !== '' ? $row['mime'] : (self::TYPES[strtolower(pathinfo(parse_url($row['file'], PHP_URL_PATH) ?: '', PATHINFO_EXTENSION))] ?? 'application/octet-stream'),
                     'body' => $row['text'],
+                    'layout' => $row['layout'],
                 ]);
             }
         }
@@ -153,13 +154,23 @@ final class CsvCatalog implements Catalog
         if (Text::isWebUrl($file['place'])) {
             return ['redirect' => $file['place']];
         }
+        $path = $this->inside($file['place']);
+        return $path === null ? null : ['path' => $path, 'mime' => $file['mime']];
+    }
+
+    public function layout(string $fileId): ?string
+    {
+        $place = $this->db->row('SELECT layout FROM {files} WHERE id = ?', [$fileId])['layout'] ?? '';
+        $path = $place === '' ? null : $this->inside($place);
+        return $path === null ? null : ((string) file_get_contents($path) ?: null);
+    }
+
+    private function inside(string $place): ?string
+    {
         $folder = realpath($this->folder);
-        $path = realpath($this->folder . '/' . $file['place']);
+        $path = realpath($this->folder . '/' . $place);
         // The path must stay inside the scans folder, also after links are followed.
-        if ($folder === false || $path === false || !str_starts_with($path, $folder . DIRECTORY_SEPARATOR) || !is_file($path)) {
-            return null;
-        }
-        return ['path' => $path, 'mime' => $file['mime']];
+        return $folder !== false && $path !== false && str_starts_with($path, $folder . DIRECTORY_SEPARATOR) && is_file($path) ? $path : null;
     }
 
     private function build(array $row): array
@@ -170,7 +181,7 @@ final class CsvCatalog implements Catalog
             'mime' => $f['mime'],
             'url' => Text::isWebUrl($f['place']) ? $f['place'] : $this->filesUrl . rawurlencode($f['id']),
             'text' => $f['body'],
-        ], $this->db->rows('SELECT * FROM {files} WHERE item_id = ? ORDER BY n', [$row['id']]));
+        ] + ($f['layout'] !== '' ? ['layout' => true] : []), $this->db->rows('SELECT * FROM {files} WHERE item_id = ? ORDER BY n', [$row['id']]));
         return [
             'id' => $row['id'],
             'reference' => $row['reference'],

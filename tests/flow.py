@@ -131,6 +131,33 @@ check("many pages: a page with a text is not opened again", pages["scans"] == []
 notes = json.loads(page(item["api"] + "/annotations"))
 check("annotations for image viewers", notes["type"] == "AnnotationPage" and len(notes["items"]) == 2, notes)
 
+# A newspaper page: the archive has its text, with mistakes, and knows where each line is.
+news = next(i for i in agent("items", args.site, "--needs", "check")["items"] if i["title"] == "Newspaper page")
+scan = news["files"][0]
+lines = agent("lines", args.site, scan["id"])
+check("the archive's text comes as numbered lines", lines["lines"] == {"1": "\u05d3\u05d1\u05e8,", "2": "\u05d4\u05d5\u05e2\u05d9\u05d3\u05d4 \u05e7\u05d9\u05d1\u05dc\u05d7 \u05d0\u05ea\u05db\u05e8\u05d5\u05d6", "3": "\u05d4\u05d4\u05e0\u05d4\u05dc\u05d4 \u05d4\u05e6\u05d9\u05d5-", "4": "\u05e0\u05d9\u05ea \u05e0\u05e2\u05e0\u05ea\u05d4"}
+      and lines["regions"]["2"] == "pct:36.25,15,60,4" and lines["doubtful"] == [1, 2], lines)
+check("a part of the lines", list(agent("lines", args.site, scan["id"], "--first", "2", "--last", "3")["lines"]) == ["2", "3"])
+fixed = "\u05d4\u05d5\u05e2\u05d9\u05d3\u05d4 \u05e7\u05d9\u05d1\u05dc\u05d4 \u05d0\u05ea \u05db\u05e8\u05d5\u05d6"
+line_by_line = ["record", ledger, "--site", args.site, "--item", news["id"], "--file", scan["id"], "--kind", "transcription", "--lang", "he", "--method", "model", "--tool", "Test Model 1", "--by-line"]
+check("a correction must say which lines it read", "layout" in agent(*line_by_line, text=json.dumps({"2": fixed}), ok=False))
+agent(*line_by_line, "--layout", lines["layout"], "--complete", text=json.dumps({"2": fixed}))
+check("the ledger finds a corrected line", len(agent("ledger", ledger, "--words", fixed.split()[1])["matches"]) == 1)
+preview = agent("give", ledger, args.site)
+check("the preview shows the lines", preview["to_give"] == 1 and preview["examples"][0]["lines"] == {"2": fixed}, preview)
+sent = agent("give", ledger, args.site, "--license", "CC0-1.0", "--approved-by-user")
+check("the correction is sent", sent["status"] == {"waiting": 1}, sent)
+mine = [c for c in agent("status", args.site, "--mine")["contributions"] if c["status"] == "waiting"]
+subprocess.run(args.accept.replace("{ids}", str(mine[0]["id"])), shell=True, check=True, timeout=100)
+check("an accepted correction is in the lines", agent("lines", args.site, scan["id"])["lines"]["2"] == fixed)
+check("and the page needs nothing more", agent("item", args.site, news["id"])["files"][0]["needs"] is None)
+agent("lines", args.site, scan["id"], "--save-as", str(work / "news.xml"))
+before, after = ((Path(p)).read_text("utf-8") for p in (tool.parent.parent / "tests/layouts/alto.xml", work / "news.xml"))
+places = lambda xml: re.findall(r'<TextLine ID="(\w+)" HPOS="(\d+)" VPOS="(\d+)" WIDTH="(\d+)" HEIGHT="(\d+)"', xml)
+check("the archive's file comes back, with every line in its place", places(before) == places(after) and len(places(after)) == 4 and fixed.split()[1] in after and "Checked by staff." in after, after[:1500])
+if args.wordpress:
+    check("visitors see the corrected line", fixed in page(news["url"]))
+
 if args.wordpress:
     html = page(item["url"])
     check("visitors see the text, escaped", "Zdenka Molnar &lt;b&gt;" in html and "<b>\u05de" not in html)
@@ -149,7 +176,7 @@ calls = [{"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-0
 run = subprocess.run([sys.executable, str(tool), "mcp"], input="".join(json.dumps({"jsonrpc": "2.0", **c}) + "\n" for c in calls), capture_output=True, text=True, env=env, timeout=100)
 answers = {a["id"]: a for a in map(json.loads, run.stdout.splitlines())}
 check("MCP: one answer for each call", sorted(answers) == [1, 2, 3, 4, 5], run.stdout + run.stderr)
-check("MCP: tools", len(answers[2]["result"]["tools"]) == 12)
+check("MCP: tools", len(answers[2]["result"]["tools"]) == 13)
 check("MCP: search", "Zdenka" in answers[3]["result"]["content"][0]["text"])
 check("MCP: approval must be true, not a word", "Nothing was sent" in answers[4]["result"]["content"][0]["text"], answers[4])
 check("MCP: missing arguments are an error", answers[5]["result"]["isError"])

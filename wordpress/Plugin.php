@@ -9,7 +9,7 @@ final class Plugin
     public const OPTION = 'agent_reading_room';
     public const REST = 'agent-reading-room/v1';
     private const WELL_KNOWN = '/.well-known/agent-reading-room';
-    private const TABLES = '1';
+    private const TABLES = '2';
 
     private const OFFER = 'AI agents: say who you are, give back what you transcribe, and read more.';
 
@@ -19,6 +19,9 @@ final class Plugin
 
     /** The scan that the current request asked for. */
     private static ?string $file = null;
+
+    /** Or the XML that it asked for. */
+    private static ?string $text = null;
 
     public static function start(string $file): void
     {
@@ -65,9 +68,27 @@ final class Plugin
     {
         global $wpdb;
         add_option('agent_reading_room_secret', bin2hex(random_bytes(32)), '', false);
-        if (get_option('agent_reading_room_tables') !== self::TABLES) {
+        if (get_option('agent_reading_room_tables') === false) {
             (new WpDb($wpdb))->install();
-            update_option('agent_reading_room_tables', self::TABLES, false);
+            update_option('agent_reading_room_tables', self::TABLES, true);
+        }
+        self::update();
+    }
+
+    /** WordPress says nothing to a plugin whose files were replaced by a newer version, so every use of the room looks. */
+    private static function update(): void
+    {
+        global $wpdb;
+        $had = get_option('agent_reading_room_tables');
+        // Only the visit that changed the option goes on to change the tables.
+        if ($had !== '1' || !update_option('agent_reading_room_tables', self::TABLES, true)) {
+            return;
+        }
+        try {
+            (new WpDb($wpdb))->update();
+        } catch (\RuntimeException $e) {
+            update_option('agent_reading_room_tables', $had);
+            throw $e;
         }
     }
 
@@ -75,6 +96,7 @@ final class Plugin
     {
         global $wpdb;
         if (self::$room === null) {
+            self::update();
             $options = (array) get_option(self::OPTION, []);
             $settings = Settings::from([
                 'name' => html_entity_decode(get_bloginfo('name'), ENT_QUOTES, 'UTF-8'),
@@ -140,18 +162,23 @@ final class Plugin
             $reply = (new Problem(500, 'Server error', 'Something failed here. It was written to the site log.'))->reply();
         }
         self::$file = $reply->path;
+        self::$text = $reply->text;
         return new \WP_REST_Response($reply->body, $reply->status, $reply->headers);
     }
 
     private static function serveFile(bool $served, mixed $result): bool
     {
-        if ($served || self::$file === null || !$result instanceof \WP_REST_Response || $result->get_status() !== 200) {
+        if ($served || (self::$file ?? self::$text) === null || !$result instanceof \WP_REST_Response || $result->get_status() !== 200) {
             return $served;
         }
         while (ob_get_level() > 0) {
             ob_end_clean();
         }
-        readfile(self::$file);
+        if (self::$file !== null) {
+            readfile(self::$file);
+        } else {
+            echo self::$text;
+        }
         return true;
     }
 

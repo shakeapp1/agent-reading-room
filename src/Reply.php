@@ -11,12 +11,14 @@ final class Reply
         public readonly ?array $body,
         public readonly array $headers = [],
         public readonly ?string $path = null,
+        /** An answer that is not JSON. */
+        public readonly ?string $text = null,
     ) {
     }
 
     public function with(array $headers): self
     {
-        return new self($this->status, $this->body, $this->headers + $headers, $this->path);
+        return new self($this->status, $this->body, $this->headers + $headers, $this->path, $this->text);
     }
 
     public function json(): string
@@ -36,6 +38,8 @@ final class Reply
                 ob_end_clean();
             }
             readfile($this->path);
+        } elseif ($this->text !== null) {
+            echo $this->text;
         } elseif ($this->body !== null) {
             echo $this->json();
         }

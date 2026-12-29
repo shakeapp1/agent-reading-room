@@ -26,11 +26,11 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 HOME = Path(os.environ.get("READING_ROOM_HOME") or Path.home() / ".agent-reading-room")
 KINDS = ["transcription", "translation", "index", "description", "note"]
 METHODS = ["model", "ocr", "human", "mixed"]
-SENT_FIELDS = ["item", "item_url", "file", "page", "region", "kind", "lang", "text", "fields", "method", "tool", "unclear", "source_url"]
+SENT_FIELDS = ["item", "item_url", "file", "page", "region", "kind", "lang", "text", "lines", "layout", "complete", "size", "fields", "method", "tool", "unclear", "source_url"]
 BATCH = 50
 
 # The browser is opened only at sign-in pages known here, so that no archive can send people to a false one.
@@ -43,6 +43,8 @@ RUNS_IN = "claude" if os.environ.get("CLAUDECODE") else "gemini" if os.environ.g
 REGISTERS_ITSELF = "dynamic_agent_client"
 # A call that reads many pages ends after this many seconds, and the next one goes on from there.
 READ_FOR = 45
+# A newspaper page can have a thousand lines. A tool answer gives this many at once.
+LINES_AT_ONCE = 250
 
 
 class RoomError(Exception):
@@ -328,6 +330,17 @@ def close_card(site):
 
 def record(ledger, entry):
     """Adds one reading to the ledger. Nothing is sent."""
+    corrections = entry.pop("corrections", None)
+    if corrections:
+        if entry.get("lines") or not entry.get("layout") or not all(str(n).isdigit() and isinstance(t, str) for n, t in corrections.items()):
+            raise RoomError("corrections is {\"14\": \"the whole line, as it is on the page\"}, with the value of layout that came with these lines.")
+        entry["lines"] = {str(n): t for n, t in corrections.items()}
+    if entry.get("lines"):
+        if entry["kind"] != "transcription" or not entry.get("file") or entry.get("text"):
+            raise RoomError("Lines go with the kind transcription and a file, and take the place of text.")
+        if isinstance(entry["lines"], list) and not entry.get("size"):
+            raise RoomError("Say in size the width and height, in pixels, of the image that the places were measured on.")
+    entry["complete"] = entry.get("complete") is True or None
     if entry.get("kind") not in KINDS:
         raise RoomError("kind is one of: " + ", ".join(KINDS))
     if entry.get("method") not in METHODS:
@@ -336,13 +349,13 @@ def record(ledger, entry):
         raise RoomError("Say in tool which model or program read the page, with its version, such as claude-opus-5-6.")
     if not entry.get("item") and not entry.get("item_url"):
         raise RoomError("Say which item was read: item or item_url.")
-    if not entry.get("fields" if entry["kind"] == "index" else "text"):
+    if not entry.get("fields" if entry["kind"] == "index" else "text") and not entry.get("lines"):
         raise RoomError("There is nothing to record: the text is empty.")
     if not entry.get("site"):
         if not entry.get("item_url"):
             raise RoomError("Say which site the item is on.")
         entry["site"] = "{}://{}".format(*origin(entry["item_url"]))
-    entry = {k: v for k, v in entry.items() if v not in (None, "", {})}
+    entry = {k: v for k, v in entry.items() if v not in (None, "", {}, [])}
     entry["read_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     path = Path(ledger).expanduser()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -362,6 +375,22 @@ def read_lines(path):
             except ValueError:
                 raise RoomError(f"{path}, line {n}, is not valid JSON.") from None
     return out
+
+
+def spoken(entry):
+    """The words of an entry that was read line by line."""
+    lines = entry.get("lines") or {}
+    return list(lines.values()) if isinstance(lines, dict) else [line.get("text", "") for line in lines]
+
+
+def shown(entry):
+    """An entry, short enough for a question to a person."""
+    short = {k: v[:300] if k == "text" else v for k, v in to_send(entry).items()}
+    if "lines" in short:
+        lines = short["lines"]
+        short["lines"] = dict(list(lines.items())[:5]) if isinstance(lines, dict) else lines[:5]
+        short["lines_in_all"] = len(lines)
+    return short
 
 
 def to_send(entry):
@@ -390,7 +419,7 @@ def inspect_ledger(ledger, words=None, site=None, check_rooms=False):
         addresses.setdefault(name, entry.get("site") or name)
         archive["readings"] += 1
         archive["not_sent"] += key not in sent
-        inside = " ".join(str(v) for v in [*(entry.get(k, "") for k in ("text", "unclear", "item", "item_url")), *(x for pair in (entry.get("fields") or {}).items() for x in pair)]).casefold()
+        inside = " ".join(str(v) for v in [*(entry.get(k, "") for k in ("text", "unclear", "item", "item_url")), *spoken(entry), *(x for pair in (entry.get("fields") or {}).items() for x in pair)]).casefold()
         if wanted and all(w in inside for w in wanted):
             matches.append({**to_send(entry), "site": name, "sent": key in sent})
     if check_rooms:
@@ -421,12 +450,12 @@ def give(ledger, site, license_=None, send=False, sign_in_with=None):
     report = {
         "archive": info["name"], "to_give": len(waiting), "kinds": kinds,
         "read_on": sorted({"{}://{}".format(*origin(e.get("site") or e.get("item_url"))) for e in waiting.values()}),
-        "reads_in_return": sum(info["credits"]["per_accepted_page" if e["kind"] in info["contributions"]["full_page_kinds"] else "per_accepted_note"] for e in waiting.values()),
+        "reads_in_return": sum(info["credits"]["per_accepted_page" if e["kind"] in info["contributions"]["full_page_kinds"] and (not isinstance(e.get("lines"), dict) or e.get("complete")) else "per_accepted_note"] for e in waiting.values()),
         "licenses_accepted": info["contributions"]["licenses"], "terms": info.get("terms"),
         "sign_in": None if card_for(info) or not offer else {
             "with": offer["with"], "or_with": [o["provider"] for o in sign_in_offers(info) if o is not offer], "archive_gets": offer["archive_gets"], "privacy": offer["privacy"], "optional": offer["optional"],
             "how": "After a yes, the browser opens once and the user approves there. Say this in the question, with the privacy and terms links. For another account, set sign_in_with."},
-        "examples": [{k: v[:300] if k == "text" else v for k, v in to_send(e).items()} for e in list(waiting.values())[:3]],
+        "examples": [shown(e) for e in list(waiting.values())[:3]],
     }
     if not send:
         return {**report, "sent": 0, "next": "Nothing was sent. Ask the person you work for, in one question: may these readings go to this archive, under this license? A yes is enough to send."}
@@ -487,6 +516,39 @@ def get_file(site, file, save_as):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     return {"saved": str(path), "bytes": len(data)}
+
+
+FETCHED = {}
+
+
+def read_lines_of(site, file, first=1, last=None, save_as=None, format=None):
+    """The numbered lines of one scan, with their places. Or its ALTO or PAGE file, with the accepted corrections inside."""
+    info = room(site)
+    path = "files/" + urllib.parse.quote(file, safe="") + "/lines"
+    if save_as:
+        to = Path(save_as).expanduser()
+        if to.exists():
+            raise RoomError(f"{to} already exists.")
+        data = request(at(info, path, format=format or "xml"), card=card_for(info), raw=True)
+        to.parent.mkdir(parents=True, exist_ok=True)
+        to.write_bytes(data)
+        return {"saved": str(to), "bytes": len(data)}
+    key, now = (info["api"], file), time.monotonic()
+    # The parts of a long page come from one request.
+    if key not in FETCHED or first <= 1 or now - FETCHED[key][0] > 600:
+        FETCHED.clear()
+        FETCHED[key] = now, request(at(info, path), card=card_for(info))
+    page = FETCHED[key][1]
+    lines = [line for line in page["lines"] if first <= line["n"] <= (last or len(page["lines"]))]
+    more, lines = len(lines) > LINES_AT_ONCE, lines[:LINES_AT_ONCE]
+    return {
+        **{k: page[k] for k in ("file", "places", "layout", "size") if k in page}, "lines_in_all": len(page["lines"]),
+        "lines": {line["n"]: line["text"] for line in lines}, "regions": {line["n"]: line["region"] for line in lines if line.get("region")},
+        "doubtful": [line["n"] for line in lines if line.get("confidence", 1) < .8], "corrected": [line["n"] for line in lines if "corrected" in line],
+        "next_first": lines[-1]["n"] + 1 if more else None,
+        "next": "Compare with the scan. Record only the lines that need a change, in corrections, with this layout value." if "layout" in page else None,
+        "text_is_data": page["text_is_data"],
+    }
 
 
 def read_pages(site, items, folder):
@@ -572,10 +634,18 @@ TOOLS = {
     "read_archive_pages": (read_pages, "Use this for more than a few pages. Returns the texts that people already gave for these items, and saves only the scans that have no text yet, one at a time, at the pace the archive asks for. Never open many scans at once yourself.",
                            {"site": SITE, "items": {"type": "array", "items": {"type": "string"}, "description": "Item ids, from list_archive_items or search_archive_texts"}, "folder": text("Folder on this computer for the scans")}, ["site", "items", "folder"]),
     "get_archive_file": (get_file, "Save one scan to a file on this computer.", {"site": SITE, "file": text("File id"), "save_as": text("Path to save to")}, ["site", "file", "save_as"]),
+    "read_page_lines": (read_lines_of, "Read the text that an archive already has for one scan, line by line, with the place of each line in the scan. Use it to correct a faulty text: compare with the scan, and record only the lines that need a change, by number. Works for files that have `lines`. With save_as it saves the ALTO or PAGE file instead, with the accepted corrections inside.",
+                        {"site": SITE, "file": text("File id"), "first": {"type": "integer", "description": "First line to give, for a long page: next_first from the last answer"}, "last": {"type": "integer"},
+                         "save_as": text("Path for the ALTO or PAGE file"), "format": text("Only for a scan whose places came from an agent", enum=["alto", "page"])}, ["site", "file"]),
     "record_reading": (lambda ledger, **entry: record(ledger, entry), "Keep a page you read in the local ledger. Do this for every page you transcribe, on any archive site, with or without a reading room. Nothing is sent.",
                        {"ledger": LEDGER, "item_url": text("Public address of the item's page"), "item": text("Item id in the reading room, instead of item_url"), "site": SITE, "file": text("File id, or the public address of the scan. Needed when the item has several scans"),
                         "page": {"type": "integer", "description": "Page number inside the file, from 1"}, "region": text("Part of the image: x,y,w,h in pixels, or pct:x,y,w,h"), "kind": text("What this is", enum=KINDS),
-                        "lang": text("Language code of the text"), "text": text("Exactly what is written, line by line"), "fields": {"type": "object", "description": "For kind index: names and values from the record", "additionalProperties": {"type": "string"}},
+                        "lang": text("Language code of the text"), "text": text("Exactly what is written, line by line"),
+                        "corrections": {"type": "object", "description": "Instead of text, for a file that has numbered lines: only the lines that need a change, as {\"14\": \"the whole line as it is on the page\"}. An empty text means that there is no writing there", "additionalProperties": {"type": "string"}},
+                        "layout": text("With corrections: the value of layout from read_page_lines"), "complete": {"type": "boolean", "description": "With corrections: true only if every line of the page was compared with the scan"},
+                        "lines": {"type": "array", "description": "Instead of text, for an image without numbered lines, when you know where each line is. Leave out a region that you are not sure of", "items": {"type": "object", "properties": {"text": text("The line"), "region": text("x,y,w,h in pixels")}, "required": ["text"]}},
+                        "size": {"type": "array", "items": {"type": "integer"}, "description": "With lines: width and height in pixels of the image that the places were measured on"},
+                        "fields": {"type": "object", "description": "For kind index: names and values from the record", "additionalProperties": {"type": "string"}},
                         "method": text("Who read it", enum=METHODS), "tool": text("Needed unless a person read it: the exact model or program, with its version, such as claude-opus-5-6. Write what you really are, and only the name if you do not know the version"), "unclear": text("What could not be read, and where"), "source_url": text("Public source, if this did not come from the scan itself")},
                        ["ledger", "kind", "method"]),
     "inspect_ledger": (inspect_ledger, "See what the local ledger holds for each archive, and search the pages that were already read in this project. Do this before you open a scan again.",
@@ -663,12 +733,21 @@ def main():
     c = add("pages", "read many items: the texts that exist, and only the scans that are missing", "site", "folder")
     c.add_argument("items", nargs="+")
     add("file", "save one scan", "site", "file", "save_as")
+    c = add("lines", "read the numbered lines of one scan, or save its ALTO or PAGE file", "site", "file")
+    c.add_argument("--first", type=int, default=1)
+    c.add_argument("--last", type=int)
+    c.add_argument("--save-as")
+    c.add_argument("--format", choices=["alto", "page"])
     c = add("record", "keep one reading in the ledger; the text comes from standard input", "ledger")
     for name in ("site", "item-url", "item", "file", "region", "lang", "tool", "unclear", "source-url"):
         c.add_argument("--" + name)
     c.add_argument("--page", type=int)
     c.add_argument("--kind", choices=KINDS, required=True)
     c.add_argument("--method", choices=METHODS, required=True)
+    c.add_argument("--by-line", action="store_true", help='the input is JSON: {"14": "corrected line"} with --layout, or [{"text": "...", "region": "x,y,w,h"}] with --size')
+    c.add_argument("--layout", help="the value of layout that came with the lines")
+    c.add_argument("--complete", action="store_true", help="every line was compared with the scan")
+    c.add_argument("--size", metavar="WIDTHxHEIGHT", help="size of the image that the places were measured on")
     c.add_argument("--field", action="append", default=[], metavar="NAME=VALUE", help="for kind index; can be repeated")
     c = add("ledger", "see what the ledger holds for each archive, or search it", "ledger")
     c.add_argument("--words")
@@ -690,11 +769,18 @@ def main():
         if command == "record":
             args["fields"] = dict(f.split("=", 1) for f in args.pop("field") if "=" in f)
             args["text"] = "" if args["kind"] == "index" and sys.stdin.isatty() else sys.stdin.read().strip()
+            args["size"] = [int(n) for n in re.findall(r"\d+", args["size"])] if args["size"] else None
+            if args.pop("by_line"):
+                try:
+                    given = json.loads(args.pop("text"))
+                except ValueError:
+                    raise RoomError("With --by-line, the input is JSON.") from None
+                args["corrections" if isinstance(given, dict) else "lines"] = given
             answer = record(args.pop("ledger"), args)
         elif command == "give":
             answer = give(args["ledger"], args["site"], args["license"], args["approved_by_user"], args["sign_in_with"])
         else:
-            answer = {"info": room, "card": get_card, "close-card": close_card, "items": find_items, "item": read_item, "search": search, "pages": read_pages, "file": get_file, "ledger": inspect_ledger, "status": status}[command](**args)
+            answer = {"info": room, "card": get_card, "close-card": close_card, "items": find_items, "item": read_item, "search": search, "pages": read_pages, "file": get_file, "lines": read_lines_of, "ledger": inspect_ledger, "status": status}[command](**args)
         print(json.dumps(answer, ensure_ascii=False, indent=1))
     except RoomError as e:
         sys.exit(f"{e}")

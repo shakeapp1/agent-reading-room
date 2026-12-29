@@ -38,6 +38,15 @@ wp media import "$1/14.png" --post_id="$open" --quiet
 secret=$(wp post create --post_title='Draft' --post_status=draft --porcelain)
 wp media import "$1/14.png" --post_id="$secret" --quiet
 
+news=$(wp post create --post_title='Newspaper page' --post_status=publish --porcelain)
+cp "$1/14.png" "$1/news.png"
+scan=$(wp media import "$1/news.png" --post_id="$news" --porcelain)
+cp "$repo/tests/layouts/alto.xml" "$(wp eval "echo preg_replace('/\.png\$/', '.xml', wp_get_original_image_path($scan));")"
+
+# Tables of the version before, which had no lines. The files are new, and nobody activated the plugin again.
+wp db query 'ALTER TABLE wp_arr_contributions DROP COLUMN layout, DROP INDEX wp_arr_contributions_file'
+wp option update agent_reading_room_tables 1 --quiet
+
 cd "$repo"
 python3 tests/flow.py $site --mail "$1/mail" --secret-item "$secret" --wordpress --accept "wp --path=$1 --user=staff eval 'foreach (explode(\" \", \"{ids}\") as \$id) { ReadingRoom\\Plugin::room()->accept((int) \$id, \"staff\") || exit(1); }'"
 hidden=$(wp --path="$1" post list --post_type=attachment --post_parent="$secret" --format=ids)

@@ -2,6 +2,7 @@
 import json
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 PORT = int(sys.argv[1])
@@ -26,7 +27,7 @@ def oai(query):
 IIIF = {
     "/iiif/top.json": {"type": "Collection", "id": f"{BASE}/iiif/top.json", "items": [{"id": f"{BASE}/iiif/v3.json", "type": "Manifest"}, {"id": f"{BASE}/iiif/v2.json", "type": "Manifest"}, {"id": f"{BASE}/iiif/top.json", "type": "Collection"}]},
     "/iiif/v3.json": {"type": "Manifest", "id": f"{BASE}/iiif/v3.json", "label": {"he": ["פנקס"]}, "homepage": [{"id": f"{BASE}/item/v3", "type": "Text"}], "items": [
-        {"type": "Canvas", "label": {"none": [f"{n}r"]}, "items": [{"items": [{"body": {"id": f"{BASE}/img/{n}/full/max/0/default.jpg", "type": "Image", "format": "image/jpeg"}}]}]} for n in (1, 2)]},
+        {"type": "Canvas", "label": {"none": [f"{n}r"]}, **({"rendering": [{"id": f"{BASE}/text.pdf", "format": "application/pdf"}, {"id": f"{BASE}/lines.xml", "format": "application/xml", "profile": "http://www.loc.gov/standards/alto/"}]} if n == 1 else {}), "items": [{"items": [{"body": {"id": f"{BASE}/img/{n}/full/max/0/default.jpg", "type": "Image", "format": "image/jpeg"}}]}]} for n in (1, 2)]},
     "/iiif/v2.json": {"@type": "sc:Manifest", "@id": f"{BASE}/iiif/v2.json", "label": "Letters", "description": [{"@value": "Old <b>letters</b>", "@language": "en"}], "related": {"@id": f"{BASE}/item/v2"},
                       "sequences": [{"canvases": [{"label": "p. 1", "images": [{"resource": {"@id": f"{BASE}/img/9/full/full/0/default.jpg", "format": "image/jpeg"}}]}]}]},
 }
@@ -44,6 +45,8 @@ class Archive(BaseHTTPRequestHandler):
         elif url.path == "/busy":  # Asks to wait once, then answers.
             code, body = (503, "wait") if Archive.busy else (200, oai({"metadataPrefix": ["oai_dc"]}).replace("two", ""))
             Archive.busy = False
+        elif url.path == "/lines.xml":
+            code, body = 200, (Path(__file__).parent / "layouts/alto.xml").read_text("utf-8")
         elif url.path in IIIF:
             code, body = 200, json.dumps(IIIF[url.path])
         self.send_response(code)

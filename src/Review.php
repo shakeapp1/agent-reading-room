@@ -89,7 +89,7 @@ final class Review
         }) . ($c['tool'] !== '' ? ' (<bdi>' . $this->h($c['tool']) . '</bdi>)' : '');
         $facts[] = $this->h($c['license']);
 
-        $html = '<article class="arr-entry"><header><h2>' . $title . '</h2><p>' . implode(' · ', $facts) . '</p>'
+        $html = '<article class="arr-entry" id="arr-' . (int) $c['id'] . '"><header><h2>' . $title . '</h2><p>' . implode(' · ', $facts) . '</p>'
             . '<p><a href="' . $this->h(($this->link)(['view' => 'queue', 'card' => (int) $card['id']])) . '">'
             . sprintf($this->e('Card %d'), $card['id']) . '</a>: <bdi>' . $this->h($card['name']) . '</bdi>' . $this->signed($card) . ' · '
             . sprintf($this->e('%1$d accepted, %2$d rejected before'), $card['accepted'], $card['rejected'])
@@ -101,7 +101,7 @@ final class Review
         } else {
             $html .= '<a href="' . $this->h($file['url'] . ((int) $c['page'] > 0 ? '#page=' . $c['page'] : '')) . '" target="_blank" rel="noopener">' . $this->e('Open the file') . '</a>';
         }
-        $html .= '</div><div class="arr-read">' . $this->body($c);
+        $html .= '</div><div class="arr-read">' . ($q['lines'] === null ? $this->body($c) : $this->lines($q['lines'], $c, $file));
         if ($c['unclear'] !== '') {
             $html .= '<p class="arr-unclear"><strong>' . $this->e('Could not be read:') . '</strong> <bdi>' . $this->h($c['unclear']) . '</bdi></p>';
         }
@@ -120,9 +120,64 @@ final class Review
             . '<button class="button" name="do" value="reject">' . $this->e('Reject') . '</button></form></footer></article>';
     }
 
+    /** The lines that a correction changes, each beside its place in the scan. */
+    private function lines(array $change, array $c, ?array $file): string
+    {
+        $count = count($change['lines']);
+        $html = '<p>' . sprintf($this->e($change['whole'] ? '%1$d of %2$d lines need a change. The agent compared every line.' : '%1$d of %2$d lines need a change.'), $count, max($count, $change['all'])) . '</p>';
+        if ($change['old']) {
+            $html = '<p class="arr-unclear">' . $this->e('The archive’s file has changed since this was read, so these lines may not fit it.') . '</p>';
+        }
+        $html .= '<ol class="arr-lines">';
+        foreach ($change['lines'] as $n => $line) {
+            $html .= '<li value="' . $n . '">';
+            if ($line['place'] !== null && str_starts_with($file['mime'] ?? '', 'image/')) {
+                [[$x, $y, $w, $h], [$width, $height]] = $line['place'];
+                $edge = $h * .25;
+                $html .= '<svg role="img" aria-label="' . sprintf($this->e('Line %d in the scan'), $n) . '" viewBox="' . implode(' ', [$x - $edge, $y - $edge, max(1, $w + 2 * $edge), max(1, $h + 2 * $edge)]) . '"><image href="'
+                    . $this->h($file['url']) . '" width="' . $width . '" height="' . $height . '" preserveAspectRatio="none"/></svg>';
+            }
+            $lang = ' dir="auto" lang="' . $this->h($c['lang']) . '"';
+            if ($line['now'] !== null) {
+                $html .= '<p class="arr-now"><span>' . $this->e('Now') . '</span> <bdi' . $lang . '>' . $this->marked($line['new'], $line['now'], 'del') . '</bdi></p>';
+            }
+            $html .= '<p class="arr-new"><span>' . $this->e('Correction') . '</span> <bdi' . $lang . '>' . $this->marked($line['now'] ?? $line['new'], $line['new'], 'ins') . '</bdi></p>';
+            foreach ($line['others'] as $card => $text) {
+                $html .= '<p class="arr-other"><span>' . sprintf($this->e('Card %d'), $card) . '</span> <bdi' . $lang . '>' . ($text === $line['new'] ? $this->e('the same') : $this->marked($line['new'], $text, 'ins')) . '</bdi></p>';
+            }
+            $html .= '</li>';
+        }
+        return $html . '</ol>';
+    }
+
+    /** A text, with the words that are not in the other one marked. */
+    private function marked(string $other, string $text, string $tag): string
+    {
+        if ($text === '') {
+            return '<em>' . $this->e('no writing here') . '</em>';
+        }
+        $new = explode(' ', $text);
+        $old = explode(' ', $other);
+        $out = [];
+        foreach (Layout::runs($old, $new) as [$from, $to]) {
+            foreach ($to as $k => $i) {
+                $out[$i] = $new[$i] === ($old[$from[$k] ?? -1] ?? null) ? $this->h($new[$i]) : "<$tag>" . $this->h($new[$i]) . "</$tag>";
+            }
+        }
+        return implode(' ', $out);
+    }
+
     /** The contributed text and fields, escaped. */
     public function body(array $c): string
     {
+        $lines = Room::byLine($c);
+        if ($lines !== []) {
+            $html = '<table class="arr-fields" lang="' . $this->h($c['lang']) . '">';
+            foreach ($lines as $n => $text) {
+                $html .= '<tr><th scope="row">' . sprintf($this->e('Line %d'), $n) . '</th><td><bdi dir="auto">' . ($text !== '' ? $this->h($text) : '<em>' . $this->e('no writing here') . '</em>') . '</bdi></td></tr>';
+            }
+            return $html . '</table>';
+        }
         $html = $c['body'] !== '' ? '<div class="arr-text" dir="auto" lang="' . $this->h($c['lang']) . '">' . $this->h($c['body']) . '</div>' : '';
         if ($c['fields'] !== '') {
             $html .= '<table class="arr-fields">';

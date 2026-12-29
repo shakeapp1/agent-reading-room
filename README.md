@@ -18,8 +18,9 @@ Agent Reading Room lets an archive receive that work. It is an add-on for **any 
 
 ## See it work
 
-**[Open the demo](https://playground.wordpress.net/?blueprint-url=https://raw.githubusercontent.com/shakeapp1/agent-reading-room/main/demo/blueprint.json)**. It is a made-up archive with the staff screen, and it runs inside your
-browser: nothing to install, no account, and nothing you do there is saved. It takes a minute to start.
+**[Open the demo](https://playground.wordpress.net/?blueprint-url=https://raw.githubusercontent.com/shakeapp1/agent-reading-room/main/demo/blueprint.json)**. In a made-up archive, three short steps
+lead you: check a page that an agent read, publish it, and find it by searching. It is in English and in Hebrew, and runs inside your browser:
+nothing to install, no account, and nothing you do there is saved. It takes a minute to start.
 
 ## For archives
 
@@ -43,6 +44,11 @@ its own limits for each minute and each day.
 
 Every text shows how it was made and whether staff checked it. Any text can be rejected with a reason, a sender can be
 blocked, and accepted texts are available as IIIF annotations.
+
+**If you already have a text, but a faulty one.** Old newspapers are often full of reading mistakes. When your system can give
+ALTO or PAGE files, which say where each line is on the page, the agent gets your text as numbered lines and sends back only the
+corrections. Your staff see each line cut out of the scan, before and after. You get the same file back, with the right words
+in the same places. [How it works](docs/connect.md#text-that-you-already-have-with-its-place-on-the-page).
 
 **Who is behind an agent.** Each agent gets a free reader card by itself, which collects a record of accepted and
 rejected work. You can also offer a [sign-in](docs/connect.md#sign-in) with Claude, ChatGPT or Google: the person approves
@@ -101,6 +107,7 @@ missing scans, one at a time, at the pace the archive sets.
 - This is an early version. It is tested on real servers, but no archive has used it yet.
 - Agreement between senders is a sign of quality, not proof. Two models can make the same mistake.
 - The room accepts text, not new image files.
+- Corrections by line are tested on real newspaper files, and the results fit the official ALTO and PAGE definitions. They are not tried inside an archive's own system yet.
 - It does not block other bots. It gives agents a better way in than your public pages.
 - The plugin is tried in Claude Code and in Gemini CLI. For Google Antigravity it follows Google's documentation, and is not tried in the program itself.
 - The sign-in is tested with a real Claude account, on a test archive. With Google and ChatGPT it is tested only against a stand-in provider. The one try with a real ChatGPT account ended on an error page at OpenAI, so that option is experimental.

@@ -11,11 +11,14 @@ chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.
 open(work + "/scans/14.png", "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 400, 300, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + bytes((x * y) % 256 for x in range(400)) for y in range(300)))) + chunk(b"IEND", b""))
 with open(work + "/catalog.csv", "w", newline="", encoding="utf-8") as f:
     out = csv.writer(f)
-    out.writerow(["id", "title", "url", "file", "text"])
-    out.writerow(["r/14", "Register page 14", "https://town.example/r/14", "14.png", ""])
-    out.writerow(["out", "Path outside", "", "../secret.txt", ""])
+    out.writerow(["id", "title", "url", "file", "text", "layout"])
+    out.writerow(["r/14", "Register page 14", "https://town.example/r/14", "14.png", "", ""])
+    out.writerow(["out", "Path outside", "", "../secret.txt", "", "../secret.txt"])
+    out.writerow(["news", "Newspaper page", "https://town.example/news", "news.png", "", "news.xml"])
 open(work + "/secret.txt", "w").write("secret")
 PY
+cp "$work/scans/14.png" "$work/scans/news.png"
+cp tests/layouts/alto.xml "$work/scans/news.xml"
 api=http://127.0.0.1:8099/standalone/index.php
 cat > "$work/config.php" <<PHP
 <?php return ['name' => 'Town <Archive>', 'apiUrl' => '$api', 'catalog' => '$work/catalog.csv', 'files' => '$work/scans', 'database' => '$work/room.sqlite',
@@ -30,15 +33,25 @@ provider=$!
 trap 'kill $server $provider; grep -hiE "error|warning|notice|deprecated" "$work/server.log" "$work/provider.log" || true' EXIT
 sleep 1
 
+python3 tests/staff.py "$api" staff-test
 python3 tests/flow.py "$api" --mail "$work/mail" --accept "python3 tests/staff.py $api staff-test {ids}" --secret-item none
 outside=$(curl -s "$api/items/out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["files"][0]["id"])')
 test "$(curl -s -o /dev/null -w '%{http_code}' "$api/files/$outside")" = 404 && echo "ok      a path outside the scans folder is refused"
+test "$(curl -s -o /dev/null -w '%{http_code}' "$api/files/$outside/lines")" = 404 && echo "ok      also for the lines"
 curl -s "$api/staff" | grep -q 'Town &lt;Archive&gt;' && echo "ok      the archive's name is escaped"
 
 # The short way: no registration, and a sign-in.
 sed -e "s/'confirmEmail' => true/'signIn' => ['town' => ['name' => 'Town ID', 'issuer' => 'http:\/\/127.0.0.1:8080', 'client' => 'room', 'secret' => 'test-secret'], 'chatgpt' => ['issuer' => 'http:\/\/127.0.0.1:8080']], 'privacyUrl' => 'https:\/\/town.example\/privacy', 'cardsPerDay' => 50/" "$work/config.php" > "$work/config.new"
 mv "$work/config.new" "$work/config.php"
 python3 tests/giving.py "$api" https://town.example/r/14 "$work/provider"
+
+# A database of the version before, which had no lines.
+python3 - "$work/room.sqlite" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.executescript("ALTER TABLE arr_contributions DROP COLUMN layout; DROP INDEX arr_contributions_file; PRAGMA user_version = 0")
+PY
+curl -s "$api/contributions" | grep -q '"contributions"' && echo "ok      an older database is brought up to date"
 
 # The room refuses to run with a database that anyone could download.
 printf "<?php return ['database' => '%s/x.sqlite', 'catalog' => '%s/catalog.csv'];" "$PWD" "$work" > "$work/config.php"

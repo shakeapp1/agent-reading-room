@@ -1,4 +1,7 @@
-"""Accepts contributions through the standalone staff page. python3 tests/staff.py ROOM_URL PASSWORD ID..."""
+"""Accepts contributions through the standalone staff page. python3 tests/staff.py ROOM_URL PASSWORD ID...
+
+Without an ID, it checks what the page refuses. That uses two of the five tries to sign in that one address has in a minute.
+"""
 import http.cookiejar
 import re
 import sys
@@ -19,9 +22,11 @@ def load(data=None):
 
 
 token = re.search(r'name="token" value="(\w+)"', load()[1]).group(1)
-assert load({"token": token, "password": "wrong"})[0] == 403, "a wrong password was accepted"
-assert load({"token": "0", "password": password})[0] == 403, "a forged form was accepted"
-assert load({"token": token, "do": "accept", "id": ids[0]})[0] == 403, "a stranger could accept"
+if not ids:
+    assert load({"token": token, "password": "wrong"})[0] == 403, "a wrong password was accepted"
+    assert load({"token": "0", "password": password})[0] == 403, "a forged form was accepted"
+    assert load({"token": token, "do": "accept", "id": "1"})[0] == 403, "a stranger could accept"
+    sys.exit(print("ok      the staff page refuses strangers"))
 status, html = load({"token": token, "password": password})
 assert status == 200 and all(f'name="id" value="{i}"' in html for i in ids), "the contributions are not in the queue"
 assert "<b>" not in html, "text from an agent became markup"

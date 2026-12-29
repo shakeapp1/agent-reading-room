@@ -6,8 +6,11 @@ namespace ReadingRoom;
 /** Reads an archive's catalogue through OAI-PMH 2.0, or IIIF Presentation 2 and 3. */
 final class Harvest
 {
-    /** @param int $pause seconds between requests, to spare the archive's server */
-    public function __construct(private readonly int $pause = 1)
+    /**
+     * @param int $pause seconds between requests, to spare the archive's server
+     * @param string $layouts folder for the ALTO and PAGE files that IIIF manifests link to. Without it they are left out.
+     */
+    public function __construct(private readonly int $pause = 1, private readonly string $layouts = '')
     {
     }
 
@@ -115,7 +118,7 @@ final class Harvest
             $image = $image['items'][0] ?? $image['default'] ?? $image; // A choice of several images: the first.
             $link = $image['id'] ?? $image['@id'] ?? '';
             if (Text::isWebUrl($link)) {
-                $files[] = ['file' => $link, 'file_title' => $this->words($canvas['label'] ?? '') ?: (string) ($i + 1), 'mime' => $image['format'] ?? 'image/jpeg'];
+                $files[] = ['file' => $link, 'file_title' => $this->words($canvas['label'] ?? '') ?: (string) ($i + 1), 'mime' => $image['format'] ?? 'image/jpeg'] + $this->lines($canvas);
             }
         }
         $page = $m['homepage'] ?? $m['related'] ?? null;
@@ -129,6 +132,39 @@ final class Harvest
             'updated' => '',
             'files' => $files,
         ];
+    }
+
+    /** The text of a page and the file that says where its lines are, when the manifest links to one. */
+    private function lines(array $canvas): array
+    {
+        if ($this->layouts === '') {
+            return [];
+        }
+        foreach (['rendering', 'seeAlso'] as $name) {
+            $links = $canvas[$name] ?? [];
+            foreach (is_array($links) && array_is_list($links) ? $links : [$links] as $link) {
+                $url = is_array($link) ? ($link['id'] ?? $link['@id'] ?? '') : '';
+                $about = is_array($link) ? strtolower(json_encode([$link['profile'] ?? '', $link['format'] ?? '', $link['label'] ?? '', $url], JSON_UNESCAPED_SLASHES)) : '';
+                if (!Text::isWebUrl($url) || preg_match('~\balto\b|primaresearch|pagecontent|page[ -]?xml~', $about) !== 1) {
+                    continue;
+                }
+                $name = substr(hash('sha256', $url), 0, 20) . '.xml';
+                $path = "{$this->layouts}/$name";
+                try {
+                    // A file that was already fetched is not asked for again.
+                    $xml = is_file($path) ? (string) file_get_contents($path) : $this->get($url);
+                } catch (\RuntimeException $e) {
+                    fwrite(STDERR, "No lines for a page: {$e->getMessage()}\n");
+                    continue;
+                }
+                $layout = Layout::read($xml);
+                if ($layout !== null) {
+                    is_file($path) || file_put_contents($path, $xml);
+                    return ['text' => $layout->plain(), 'layout' => basename($this->layouts) . "/$name"];
+                }
+            }
+        }
+        return [];
     }
 
     /** IIIF texts are a string, a list, or lists by language. */

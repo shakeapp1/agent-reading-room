@@ -7,9 +7,15 @@ namespace ReadingRoom;
 
 require dirname(__DIR__) . '/src/autoload.php';
 
-final class ShelfCatalog implements Catalog
+final class ShelfCatalog implements Catalog, HasLayouts
 {
     public array $items = [];
+    public array $layouts = [];
+
+    public function layout(string $fileId): ?string
+    {
+        return $this->layouts[$fileId] ?? null;
+    }
 
     public function items(?string $after, int $limit, string $search, string $updatedSince): array
     {
@@ -35,7 +41,7 @@ final class ShelfCatalog implements Catalog
 
     public function locate(string $fileId): ?array
     {
-        return $fileId === '1-a' ? ['path' => __FILE__, 'mime' => 'image/png'] : null;
+        return $fileId === '1-a' || isset($this->layouts[$fileId]) || in_array($fileId, ['5-a', '6-a'], true) ? ['path' => __FILE__, 'mime' => 'image/png'] : null;
     }
 }
 
@@ -55,6 +61,7 @@ function check(string $what, mixed $got, mixed $want = true): void
 final class Desk
 {
     public Room $room;
+    public ShelfCatalog $shelf;
     public PdoDb $db;
     public array $mail = [];
 
@@ -66,7 +73,7 @@ final class Desk
     {
         $this->db = new PdoDb(new \PDO('sqlite::memory:'));
         $this->db->install();
-        $shelf = new ShelfCatalog();
+        $this->shelf = $shelf = new ShelfCatalog();
         for ($i = 1; $i <= 30; $i++) {
             $shelf->items["$i"] = ['id' => "$i", 'title' => "Register $i", 'url' => "https://a.example/$i", 'description' => '', 'date' => '1884', 'updated' => '', 'files' => [
                 ['id' => "$i-a", 'title' => 'scan', 'mime' => 'image/png', 'url' => "https://a.example/$i.png", 'text' => $i === 2 ? 'Bom 3 Mareh 1884 Emil Novah' : ''],
@@ -217,6 +224,117 @@ check('search wildcards are not wild', $d->call('GET', 'search', $a, ['q' => '%'
 check('search in the catalogue', array_column($d->call('GET', 'search', $a, ['q' => 'Register 7'])->body['items'], 'id'), ['7']);
 $n = $d->call('GET', 'items/1/annotations', $a)->body;
 check('annotation', [$n['type'], $n['items'][0]['target'], $n['items'][0]['motivation']], ['AnnotationPage', 'https://a.example/1.png#xywh=0,0,9,9', 'supplementing']);
+
+// --- The files that say where each line is
+$alto = file_get_contents(__DIR__ . '/layouts/alto.xml');
+$page = file_get_contents(__DIR__ . '/layouts/page.xml');
+$l = Layout::read($alto);
+check('ALTO lines, also with a divided word and a comma of its own', $l->plain(), "דבר,\nהועידה קיבלח אתכרוז\nההנהלה הציו-\nנית נענתה");
+check('place of a line, in percent', $l->region(2), 'pct:36.25,15,60,4');
+check('how sure the archive’s program was', array_column($l->lines, 'sure'), [0.5, 0.6, null, null]);
+$fixed = $l->corrected([2 => ['text' => 'הועידה קיבלה את כרוז', 'checked' => true], 3 => ['text' => 'ההנהלה הציר-', 'checked' => false]], 'Two lines corrected.');
+$n = Layout::read($fixed);
+check('the corrected file says the correction, and nothing else changed', $n->plain(), "דבר,\nהועידה קיבלה את כרוז\nההנהלה הציר-\nנית נענתה");
+check('its lines stay where they were', array_column($n->lines, 'box'), array_column($l->lines, 'box'));
+$words = new \DOMDocument();
+$words->loadXML($fixed);
+$places = [];
+foreach ($words->getElementsByTagName('String') as $s) {
+    $places[$s->getAttribute('CONTENT')] = [(int) $s->getAttribute('HPOS'), (int) $s->getAttribute('WIDTH'), $s->getAttribute('WC')];
+}
+check('a word that did not change keeps its place', $places['הועידה'], [650, 120, '0.9']);
+check('a corrected word takes the place of the old one, without its score', $places['קיבלה'], [540, 100, '']);
+check('two words that were read as one share its place, from right to left', [$places['את'], $places['כרוז']], [[461, 69, ''], [290, 137, '']]);
+check('the whole word that a divided word belonged to is removed from both halves', str_contains($fixed, 'SUBS_'), false);
+check('only a line that staff checked is marked as corrected', [substr_count($fixed, 'CS="true"'), str_contains($fixed, 'Two lines corrected.')], [1, true]);
+$l = Layout::read($page);
+check('PAGE lines', [$l->format, $l->plain(), $l->region(2)], ['page', "Born 3Mareh\nEmil Novah", 'pct:10,30,40,6']);
+$fixed = $l->corrected([1 => ['text' => 'Born 3 March & more', 'checked' => true]], 'One line corrected.');
+$n = Layout::read($fixed);
+check('PAGE correction, in the line, its words and its region', [$n->lines[0]['text'], substr_count($fixed, 'Mareh'), str_contains($fixed, "Born 3 March &amp; more\nEmil Novah"), preg_match_all('/<Word /', $fixed)], ['Born 3 March & more', 0, true, 5]);
+check('a line can be emptied, and stays a line', count(Layout::read(Layout::read($alto)->corrected([1 => ['text' => '', 'checked' => true]]))->lines), 4);
+check('other files are not read', array_map(static fn (string $x): bool => Layout::read($x) === null, ['', 'text', '<html/>', '<alto/>', '<!DOCTYPE alto [<!ENTITY a "b">]>' . substr($alto, 39), mb_convert_encoding('<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE alto [<!ENTITY a "b">]>' . substr($alto, 39), 'UTF-16')]), array_fill(0, 6, true));
+
+// --- Corrections by line
+$d = new Desk(['creditsPerPage' => 100, 'creditsPerNote' => 5]);
+$d->shelf->layouts = ['4-a' => $alto];
+$d->shelf->items['4']['files'][0]['layout'] = true;
+[$a, $b] = [$d->card(), $d->card('198.51.100.1')];
+$item = $d->call('GET', 'items/4')->body['files'][0];
+check('a file with lines says so', [$item['needs'], $item['lines'], $item['text'], isset($item['layout'])], ['check', 'https://a.example/api/files/4-a/lines', Layout::read($alto)->plain(), false]);
+check('a file without lines does not', isset($d->call('GET', 'items/5')->body['files'][0]['lines']), false);
+$lines = $d->call('GET', 'files/4-a/lines')->body;
+check('the lines are numbered', [$lines['places'], $lines['lines'][1]], ["the archive's", ['n' => 2, 'text' => 'הועידה קיבלח אתכרוז', 'region' => 'pct:36.25,15,60,4', 'block' => 1, 'confidence' => 0.6]]);
+check('no lines, no answer', [$d->call('GET', 'files/5-a/lines')->status, $d->call('GET', 'files/99-a/lines')->status, $d->call('GET', 'files/4-a/lines', query: ['format' => 'page'])->status], [404, 404, 400]);
+$by = ['item' => '4', 'text' => null, 'layout' => $lines['layout'], 'lang' => 'he'];
+$r = $d->send($a, ['lines' => ['2' => 'הועידה קיבלה את כרוז', '4' => 'נית נענתה']] + $by, ['lines' => ['9' => 'x']] + $by, ['lines' => ['1' => 'x'], 'layout' => 'old'] + $by, ['lines' => ['4' => 'נית נענתה']] + $by, ['lines' => ['1' => 'x'], 'text' => 'y'] + $by, ['lines' => [['text' => 'x', 'region' => '1,1,5,5']], 'size' => [9, 9]] + $by, ['lines' => ['1' => 'x'], 'item' => '5'] + $by, ['lines' => ['1' => 'x'], 'kind' => 'note'] + $by);
+check('a correction waits', $r[0]['status'] ?? $r, 'waiting');
+check('and what does not fit is refused', array_map(static fn (array $x): bool => isset($x['error']), array_slice($r, 1)), array_fill(0, 7, true));
+$sent = $d->call('GET', 'contributions/1', $a)->body;
+check('a line that is the same is not kept', [$sent['lines'], $sent['text']], [[2 => 'הועידה קיבלה את כרוז'], 'הועידה קיבלה את כרוז']);
+check('waiting corrections change nothing', $d->call('GET', 'files/4-a/lines')->body['lines'][1]['text'], 'הועידה קיבלח אתכרוז');
+$d->send($b, ['lines' => ['2' => 'הועידה קיבלה את הכרוז']] + $by);
+$q = $d->room->queue(20)[0]['lines'];
+check('staff see the line before, after, and as others read it', [$q['all'], $q['lines'][2]['now'], $q['lines'][2]['new'], $q['lines'][2]['others'], $q['lines'][2]['place'][0]], [4, 'הועידה קיבלח אתכרוז', 'הועידה קיבלה את כרוז', [2 => 'הועידה קיבלה את הכרוז'], [290.0, 150.0, 480.0, 40.0]]);
+$review = new Review($d->room, static fn (string $s): string => $s, '', '', static fn (array $q): string => '');
+$html = $review->queue(null);
+check('beside its place in the scan, with the changed words marked', [str_contains($html, 'viewBox="280 140 500 60"'), str_contains($html, '<del>קיבלח</del> <del>אתכרוז</del>'), str_contains($html, 'הועידה <ins>קיבלה</ins> <ins>את</ins> <ins>כרוז</ins>')], [true, true, true]);
+$d->room->accept(1, 'dana');
+check('a few lines pay as a note', $d->call('GET', 'cards/me', $a)->body['credits'], 5);
+$now = $d->call('GET', 'files/4-a/lines')->body['lines'][1];
+check('an accepted correction is in the lines', [$now['text'], $now['corrected']], ['הועידה קיבלה את כרוז', ['contribution' => 1, 'checked_by_staff' => true]]);
+$item = $d->call('GET', 'items/4')->body['files'][0];
+check('and in the whole text, and the page may still need a check', [explode("\n", $item['text'])[1], $item['corrected_lines'], $item['needs']], ['הועידה קיבלה את כרוז', 1, 'check']);
+$xml = $d->call('GET', 'files/4-a/lines', query: ['format' => 'alto']);
+check('the archive’s file comes back with it', [Layout::read($xml->text)->lines[1]['text'], $xml->headers['Content-Type'], str_contains($xml->text, '1 lines corrected, read by Test Model 1. Checked by staff.')], ['הועידה קיבלה את כרוז', 'application/xml; charset=utf-8', true]);
+$note = $d->call('GET', 'items/4/annotations')->body['items'];
+check('one annotation for each line', [count($note), $note[0]['target'], $note[0]['textGranularity']], [1, 'https://a.example/4.png#xywh=percent:36.25,15,60,4', 'line']);
+$plan = $d->call('POST', 'plan', $a, body: ['items' => ['4']])->body;
+check('many pages: the corrected text comes once', [count($plan['texts']), explode("\n", $plan['texts'][0]['text'])[1], $plan['open']], [1, 'הועידה קיבלה את כרוז', []]);
+$d->send($a, ['lines' => ['1' => 'דבר'], 'complete' => true] + $by);
+$d->room->accept(3, 'dana');
+check('a page that was compared whole pays in full, and needs nothing more', [$d->call('GET', 'cards/me', $a)->body['credits'], $d->call('GET', 'items/4')->body['files'][0]['needs']], [105, null]);
+$d->shelf->layouts['4-a'] = str_replace('נענתה', 'נענחה', $alto);
+$d->room = new Room($d->db, $d->shelf, $d->room->settings);
+$d->room->clock = gmmktime(12, 0, 0, 6, 1, 2026);
+check('corrections of an old file are not put into a new one', array_column($d->call('GET', 'files/4-a/lines')->body['lines'], 'text'), ['דבר,', 'הועידה קיבלח אתכרוז', 'ההנהלה הציו-', 'נית נענחה']);
+check('and staff are told', $d->room->queue(20)[0]['lines']['old']);
+
+$d = new Desk();
+$d->shelf->layouts = ['4-a' => $alto];
+[$a, $b, $c] = [$d->card(), $d->card('198.51.100.1'), $d->card('203.0.113.1')];
+$d->send($a, ['item' => '9']);
+$d->room->accept(1, 'dana');
+$long = ['2' => 'one two three four five six seven eight nine ten'];
+$d->send($a, ['lines' => $long] + $by);
+check('the same words for another line do not agree', $d->send($b, ['lines' => ['3' => $long['2']]] + $by)[0]['status'], 'waiting');
+check('the same words for the same line do', $d->send($c, ['lines' => $long] + $by)[0]['status'], 'agreed');
+
+// --- Lines whose places come from the agent
+$d = new Desk();
+$a = $d->card();
+$own = ['item' => '6', 'text' => null, 'size' => [800, 1000], 'lines' => [['text' => 'שורה ראשונה', 'region' => '100,50,600,40'], ['text' => 'not sure where']]];
+check('they wait like any text', $d->send($a, $own)[0]['status'], 'waiting');
+check('places must be on the image', array_map(static fn (array $x): bool => isset($x['error']), $d->send($a, ['size' => [600, 1000]] + $own, ['size' => null] + $own, ['item' => '8'] + $own, ['lines' => [['text' => 'x']]] + $own, ['lines' => [['text' => 'x', 'region' => 'pct:1,1,1,1']]] + $own)), array_fill(0, 5, true));
+$d->room->accept(1, 'dana');
+$lines = $d->call('GET', 'files/6-a/lines')->body;
+check('they are called estimates', [$lines['places'], $lines['lines']], ['estimated by the reader of the scan', [['n' => 1, 'text' => 'שורה ראשונה', 'region' => '100,50,600,40'], ['n' => 2, 'text' => 'not sure where', 'region' => null]]]);
+foreach (['alto', 'page'] as $kind) {
+    $xml = $d->call('GET', 'files/6-a/lines', query: ['format' => $kind])->text;
+    $n = Layout::read($xml);
+    check("a new $kind file", [$n->format, $n->plain(), $n->region(1), str_contains($xml, 'The places of the lines are estimates.')], [$kind, "שורה ראשונה\nnot sure where", 'pct:12.5,5,75,4', true]);
+}
+$file = $d->call('GET', 'items/6')->body['files'][0];
+check('and the item points to them', [$file['needs'], $file['lines']], [null, 'https://a.example/api/files/6-a/lines']);
+
+// --- Tables of an older version
+$pdo = new \PDO('sqlite::memory:');
+$old = new PdoDb($pdo);
+foreach ($old->schema() as $sql) {
+    str_contains($sql, '_file ON') || $old->run(str_replace("layout longtext,\n", "\n", $sql));
+}
+$old->update();
+check('older tables are brought up to date', $old->rows('SELECT layout FROM {contributions}'), []);
 
 // --- Two separate cards agree
 $text = 'Born 3 March 1884 in Lipova Emil son of Anton Novak merchant and Maria';

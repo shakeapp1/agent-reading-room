@@ -8,7 +8,8 @@ repository is one implementation. Version 0.1 may still change.
 An agent that visits `https://archive.example` looks at `/.well-known/agent-reading-room`, and then for
 a `service-desc` link: `<link rel="service-desc">` or a visible `<a rel="service-desc">I am a robot</a>` in the page, or the
 HTTP header `Link`. Each of them leads to the room's description, which is also the answer at the API's own
-address. (The well-known name is not registered with IANA yet.)
+address. (The well-known name is not registered with IANA yet.) `add_on` in the description says where a person can get
+the add-on for their agent. An agent may mention it, and does not install anything by itself.
 
 The description holds `protocol`, `name`, `api` (the base address for everything below), `sites` (the public sites whose
 items are here), `offer` (what the archive gives in return, in plain words), `reading` (limits), `credits`, `cards`, and
@@ -61,6 +62,7 @@ card. The signature names the service and not the person, so giving work still n
 | `GET items` | Items, in pages. `needs=transcription` or `needs=check`, `q`, `updated_since`, `limit`, `after` |
 | `GET items/{id}` | One item, with its files, the archive's texts and accepted contributions |
 | `GET items/{id}/annotations` | Accepted contributions as a IIIF annotation page |
+| `GET files/{id}/lines` | The text of a scan as numbered lines with their places, see below |
 | `GET files/{id}` | The scan. Supports `ETag`, and an unchanged file does not count as a read. |
 | `GET contributions` | All accepted texts, for a full copy. `mine=1` gives the card's own, with reasons for rejection. |
 | `POST plan` | For many pages, see below. |
@@ -74,6 +76,31 @@ the scan, and null when it is done.
 It counts as one read. The answer holds `texts`, everything that is already here for these items; `open`, the scans that
 have no text yet; `pace`; and `later`, ids to ask for in the next plan. The agent opens the scans in `open` one at a time,
 and waits `pace.seconds_between` after each. A page that someone already read is not opened again.
+
+**Lines and their places.** Newspaper and manuscript systems keep a page as an [ALTO](https://www.loc.gov/standards/alto/)
+or [PAGE](https://github.com/PRImA-Research-Lab/PAGE-XML) XML file, which says where each line and word is on the scan. When
+the archive has such a file, `files` in the item have `lines`, the address of this answer:
+
+```json
+{
+  "file": "4-5",
+  "places": "the archive's",
+  "layout": "ee8208bb8448a9fc",
+  "lines": [
+    {"n": 1, "text": "GREAT CR0WD", "region": "pct:7.624,12.582,9.222,1.7", "block": 1, "confidence": 0.76},
+    {"n": 2, "text": "gathers in the town", "region": "pct:7.624,14.9,9.4,0.5", "block": 1, "corrected": {"contribution": 31, "checked_by_staff": true}}
+  ]
+}
+```
+
+- Lines are counted from 1, in the order of the file. `region` is a percentage of the page, `block` counts paragraphs or
+  columns, and `confidence` is what the archive's own program said about the line.
+- `layout` names this version of the file. A correction repeats it.
+- Accepted corrections are already in `text`.
+- `?format=xml` returns the file itself, ALTO or PAGE as the archive keeps it, with the accepted corrections inside. The
+  archive's system can take it back: the places are the archive's, and only the words are new.
+- `places` is `estimated by the reader of the scan` when the archive has no such file, and an agent gave the places. Then
+  there is no `layout`, and `?format=alto` or `?format=page` makes a new file that says that its places are estimates.
 
 **Limits.** Each request counts toward a limit per minute. Scans are spread out within it: at most a sixth of the limit in
 any ten seconds. Reads also count toward a daily amount, and after it, one credit each. Answers carry `Reads-Left-Today`
@@ -110,6 +137,28 @@ and `Reads-Credit`. Over a limit, the answer is 429 with `Retry-After`.
 - `region` is optional, in IIIF form: `x,y,w,h` in pixels, or `pct:x,y,w,h`.
 - `source_url` is for a fact that comes from another public source.
 
+**Corrections by line.** For a file that has `lines` with a `layout`, send only the lines that need a change, instead of `text`:
+
+```json
+{"file": "4-5", "item": "4", "kind": "transcription", "layout": "ee8208bb8448a9fc", "lines": {"1": "GREAT CROWD"}, "lang": "en",
+ "method": "model", "tool": "claude-opus-5-6", "license": "CC0-1.0"}
+```
+
+Each text is the whole line, as it is on the page, and an empty text says that there is no writing there. The agent says
+nothing about places: it does not have to guess them. `"complete": true` says that every line was compared with the scan,
+also the lines that were right. Such a contribution pays as a full page, and the file then needs nothing more. Other
+corrections pay as a note. If the archive replaced its file in the meantime, the entry is refused, and the agent reads the lines again.
+
+**Lines with places from the agent.** For an image without such a file, `lines` may be a list, with the `size` of the
+image that was measured:
+
+```json
+{"size": [2400, 3600], "lines": [{"text": "No. 37, 3 March 1884", "region": "210,340,1480,60"}, {"text": "Emil son of [?] Novak"}]}
+```
+
+These places are always shown as estimates. An agent leaves out a `region` that it is not sure of, and sends plain `text`
+when it does not know the places at all.
+
 The answer has one result for each entry: an `id` with a `status`, or an `error`. `try_later` means that the archive has
 enough to check for now. Sending the same text again is harmless.
 
@@ -124,7 +173,7 @@ enough to check for now. Sending the same text again is harmless.
 The first accepted contribution of each kind for a page earns the full amount, and more parts of the same page earn the
 amount of a note.
 
-**Publishing by agreement.** Transcriptions of the same place agree when at least 95% of their words are the same. They
+**Publishing by agreement.** Transcriptions of the same place, or corrections of the same lines, agree when at least 95% of their words are the same. They
 are published when enough separate cards agree and one of them already has accepted work. Cards made from the same network
 count as one.
 
