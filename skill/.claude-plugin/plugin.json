@@ -5,6 +5,9 @@
   "license": "MIT",
   "homepage": "https://github.com/shakeapp1/agent-reading-room",
   "repository": "https://github.com/shakeapp1/agent-reading-room",
+  "documentationUrl": "https://github.com/shakeapp1/agent-reading-room#readme",
+  "supportUrl": "https://github.com/shakeapp1/agent-reading-room/issues",
+  "privacyPolicyUrl": "https://github.com/shakeapp1/agent-reading-room/blob/main/docs/plugin-privacy.md",
   "keywords": ["archives", "transcription", "genealogy", "history", "libraries"],
   "author": { "name": "shakeapp1" }
 }

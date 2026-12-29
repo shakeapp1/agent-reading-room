@@ -54,8 +54,7 @@ room, you can give it that work, including pages you read long before.
 In Claude Code:
 
 ```
-/plugin marketplace add shakeapp1/agent-reading-room
-/plugin install agent-reading-room@agent-reading-room
+/plugin install agent-reading-room --marketplace shakeapp1/agent-reading-room
 ```
 
 In Gemini CLI:

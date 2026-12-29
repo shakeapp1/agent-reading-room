@@ -54,8 +54,7 @@
 <div dir="ltr">
 
 ```
-/plugin marketplace add shakeapp1/agent-reading-room
-/plugin install agent-reading-room@agent-reading-room
+/plugin install agent-reading-room --marketplace shakeapp1/agent-reading-room
 ```
 
 </div>

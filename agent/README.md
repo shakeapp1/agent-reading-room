@@ -47,6 +47,8 @@ To try it without a real archive, start the demo archive that the project's page
 
 To have an archive delete your name and email address, ask Claude to close the reader card there.
 
+Privacy: [what the plugin keeps and sends](https://github.com/shakeapp1/agent-reading-room/blob/main/docs/plugin-privacy.md).
+
 ## License
 
 MIT

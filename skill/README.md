@@ -35,6 +35,8 @@ To have an archive delete your email address, ask Claude to close the reader car
 Claude needs a way to send web requests, as in Claude Code. In places where its web access is limited, it can keep
 transcriptions, and give them later.
 
+Privacy: [what the plugin keeps and sends](https://github.com/shakeapp1/agent-reading-room/blob/main/docs/plugin-privacy.md).
+
 ## License
 
 MIT

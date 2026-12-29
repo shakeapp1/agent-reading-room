@@ -4,6 +4,9 @@
   "description": "Keep every page that Claude transcribes from an archive, and give the work back to archives that want it, in return for easier access.",
   "license": "MIT",
   "repository": "https://github.com/shakeapp1/agent-reading-room",
+  "documentationUrl": "https://github.com/shakeapp1/agent-reading-room#readme",
+  "supportUrl": "https://github.com/shakeapp1/agent-reading-room/issues",
+  "privacyPolicyUrl": "https://github.com/shakeapp1/agent-reading-room/blob/main/docs/plugin-privacy.md",
   "author": { "name": "shakeapp1" },
   "mcpServers": {
     "reading-room": {
