@@ -21,3 +21,6 @@
 .arr-contributed { margin-block: 2rem; border-block-start: 1px solid; padding-block-start: 1rem; }
 .arr-contributed .arr-text { max-block-size: none; }
 .arr-contributed .arr-source { font-size: .85em; }
+.arr-robot { font-size: .85em; overflow-wrap: anywhere; margin-block: 1.5rem; }
+.arr-robot a { display: inline-block; margin-inline-end: .5em; padding: .5em .9em; border: 1px solid; border-radius: 4px; font-weight: 600; text-decoration: none; }
+body > .arr-robot { padding-inline: 1.5rem; text-align: center; }

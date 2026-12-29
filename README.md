@@ -2,6 +2,8 @@
 
 [עברית](README.he.md)
 
+**Instead of “I'm not a robot”: “I am a robot.”** The agent says what it is, gives back what it transcribes, and reads more.
+
 Most archives hold far more scanned pages than anyone could afford to transcribe. At the same time, people send AI
 agents to those archives every day, for family history, research and journalism. The agents load the servers, read
 thousands of pages, transcribe them for one person, and then all of that work is lost.

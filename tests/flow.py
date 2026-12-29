@@ -135,6 +135,10 @@ if args.wordpress:
     html = page(item["url"])
     check("visitors see the text, escaped", "Zdenka Molnar &lt;b&gt;" in html and "<b>\u05de" not in html)
     check("and how it was made", "Read by an AI agent (Test Model 1), and may contain mistakes; checked by the archive." in html)
+    link = re.compile(r'<a rel="service-desc nofollow" href="([^"]+)">.*?I am a robot</a>')
+    for where in (item["url"], args.site + "/"):
+        check(f"one link for robots at {where}", link.findall(page(where)) == [info["api"]], link.findall(page(where)))
+    check("and it goes beside an I'm-not-a-robot box", ".g-recaptcha, .h-captcha, .cf-turnstile" in page(item["url"]))
     check("the site's search finds it", "Register page 14" in page(args.site + "/?s=Zdenka"))
     check("the site's search still works", "Register page 14" not in page(args.site + "/?s=Nowhereword"))
 

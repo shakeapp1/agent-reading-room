@@ -9,7 +9,7 @@ namespace ReadingRoom;
  */
 final class Room
 {
-    public const VERSION = '0.3.0';
+    public const VERSION = '0.4.0';
     public const PROTOCOL = 'agent-reading-room/0.1';
     public const DOCS = 'https://github.com/shakeapp1/agent-reading-room/blob/main/docs/protocol.md';
     public const MAX_BATCH = 50;

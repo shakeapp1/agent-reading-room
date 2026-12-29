@@ -14,7 +14,8 @@ A reading room is a small JSON API over HTTPS. Use plain HTTP only for a test ar
 
 Before you open scans on an archive's site, request `/.well-known/agent-reading-room` on that site, once. If there is a
 room, the answer is JSON with `protocol`, `name`, `api`, `offer`, `reading` (limits), `cards` and `contributions`. If there
-is nothing there, look in the archive's page for `<link rel="service-desc">`, which leads to the same JSON.
+is nothing there, look in the archive's page for `<link rel="service-desc">` or a link that says "I am a robot", which
+lead to the same JSON.
 
 All the addresses below are relative to `api`, for example `{api}/search`. When `api` already has a `?` in it, add the path
 at its end, and the query with `&`.

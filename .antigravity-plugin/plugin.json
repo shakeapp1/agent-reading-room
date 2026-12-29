@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "agent-reading-room",
   "displayName": "Agent Reading Room",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Keep every page that your agent transcribes from an archive, and give the work back to archives that want it, in return for easier access.",
   "logo": "skill/.claude-plugin/icon.png",
   "suggestedPrompts": [
