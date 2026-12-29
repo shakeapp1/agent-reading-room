@@ -1,0 +1,10 @@
+{
+  "name": "agent-reading-room",
+  "version": "0.2.1",
+  "description": "Keep every page that Claude transcribes from an archive, and give the work back to archives that want it, in return for easier access.",
+  "license": "MIT",
+  "homepage": "https://github.com/shakeapp1/agent-reading-room",
+  "repository": "https://github.com/shakeapp1/agent-reading-room",
+  "keywords": ["archives", "transcription", "genealogy", "history", "libraries"],
+  "author": { "name": "shakeapp1" }
+}

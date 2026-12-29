@@ -65,6 +65,9 @@ install besides Python 3.9:
 { "mcpServers": { "reading-room": { "command": "python3", "args": ["/path/to/reading_room.py", "mcp"] } } }
 ```
 
+An agent that should run no added program can work from [instructions alone](skill/skills/agent-reading-room/SKILL.md). It sends
+the same requests with its own tools, and only the sign-in is missing.
+
 The same file works from the command line: `python3 reading_room.py --help`.
 
 **One question, and nothing is sent without you.** When the agent has work that an archive can use, it asks once whether

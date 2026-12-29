@@ -9,7 +9,7 @@ namespace ReadingRoom;
  */
 final class Room
 {
-    public const VERSION = '0.2.0';
+    public const VERSION = '0.2.1';
     public const PROTOCOL = 'agent-reading-room/0.1';
     public const DOCS = 'https://github.com/shakeapp1/agent-reading-room/blob/main/docs/protocol.md';
     public const MAX_BATCH = 50;
@@ -688,6 +688,10 @@ final class Room
         $page = $in['page'] ?? 0;
         if (!is_int($page) || $page < 0 || $page > 100000) {
             throw $bad('`page` is a page number in the file, starting at 1.');
+        }
+        // An image is one page. Some agents write 1 for it, some the number in the book, and some nothing. It is the same place.
+        if (preg_match('~^image/(jpeg|png|gif|webp|avif|jp2)$~', (string) ($files[$fileId]['mime'] ?? '')) === 1) {
+            $page = 0;
         }
         $source = Text::line($in['source_url'] ?? null, 2000, 'source_url');
         if ($source !== '' && !Text::isWebUrl($source)) {

@@ -25,7 +25,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 HOME = Path(os.environ.get("READING_ROOM_HOME") or Path.home() / ".agent-reading-room")
 KINDS = ["transcription", "translation", "index", "description", "note"]
 METHODS = ["model", "ocr", "human", "mixed"]

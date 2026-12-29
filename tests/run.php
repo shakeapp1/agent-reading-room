@@ -73,6 +73,7 @@ final class Desk
             ]];
         }
         $shelf->items['3']['files'][] = ['id' => '3-b', 'title' => 'back', 'mime' => 'image/png', 'url' => 'https://a.example/3b.png', 'text' => ''];
+        $shelf->items['8']['files'][0]['mime'] = 'application/pdf';
         $s = Settings::from($settings + ['name' => 'Test', 'apiUrl' => 'https://a.example/api', 'secret' => 'x', 'spotCheck' => 1000000, 'cardsPerDay' => 100]);
         $this->room = new Room($this->db, $shelf, $s, function (string $to, string $code): bool {
             $this->mail[$to] = $code;
@@ -202,9 +203,12 @@ check('accepted text is not accepted again', isset($d->send($other, [])[0]['erro
 // --- Parts of a page do not multiply the pay
 $d = new Desk(['creditsPerPage' => 100, 'creditsPerNote' => 1]);
 $a = $d->card();
-$d->send($a, ['region' => '0,0,9,9', 'text' => 'line one'], ['region' => '0,9,9,9', 'text' => 'line two'], ['page' => 2, 'text' => 'next page']);
+$d->send($a, ['item' => '8', 'page' => 1, 'region' => '0,0,9,9', 'text' => 'line one'], ['item' => '8', 'page' => 1, 'region' => '0,9,9,9', 'text' => 'line two'], ['item' => '8', 'page' => 2, 'text' => 'next page']);
 check('accept all', $d->room->acceptAll(1, 'dana'), 3);
 check('page paid once', $d->call('GET', 'cards/me', $a)->body['credits'], 201);
+$d->send($a, ['page' => 1, 'text' => 'one image'], ['page' => 2, 'text' => 'the same image']);
+$d->room->acceptAll(1, 'dana');
+check('an image is one page', $d->call('GET', 'cards/me', $a)->body['credits'], 302);
 
 // --- Needs, search, annotations
 check('needs', array_column($d->call('GET', 'items', $a, ['limit' => 2])->body['items'][0]['files'], 'needs'), [null]);
@@ -238,6 +242,9 @@ $d->send($a, ['text' => $text]);
 check('two cards from one address are not separate', $d->send($twin, ['text' => "$text."])[0]['status'], 'waiting');
 $b = $d->card('198.51.100.1');
 check('a different reading does not agree', $d->send($b, ['text' => str_replace(['1884', 'Anton', 'Maria'], ['1889', 'Antal', 'Marie'], $text)])[0]['status'], 'waiting');
+check('in an image, a page number does not make another place', $d->send($b, ['text' => "$text;", 'page' => 14])[0]['status'], 'agreed');
+$d->send($a, ['item' => '8', 'text' => $text, 'page' => 1]);
+check('in a PDF it does', [$d->send($b, ['item' => '8', 'text' => "$text.", 'page' => 2])[0]['status'], $d->send($b, ['item' => '8', 'text' => "$text.", 'page' => 1])[0]['status']], ['waiting', 'agreed']);
 $off = new Desk(['agreeingCards' => 0]);
 [$a, $b] = [$off->card(), $off->card('198.51.100.1')];
 $off->room->trust(1, true);
