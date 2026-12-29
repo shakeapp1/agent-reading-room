@@ -9,7 +9,7 @@ final class Plugin
     public const OPTION = 'agent_reading_room';
     public const REST = 'agent-reading-room/v1';
     private const WELL_KNOWN = '/.well-known/agent-reading-room';
-    private const TABLES = '2';
+    private const TABLES = '3';
 
     private const OFFER = 'AI agents: say who you are, give back what you transcribe, and read more.';
 
@@ -81,11 +81,11 @@ final class Plugin
         global $wpdb;
         $had = get_option('agent_reading_room_tables');
         // Only the visit that changed the option goes on to change the tables.
-        if ($had !== '1' || !update_option('agent_reading_room_tables', self::TABLES, true)) {
+        if ($had === false || (int) $had >= (int) self::TABLES || !update_option('agent_reading_room_tables', self::TABLES, true)) {
             return;
         }
         try {
-            (new WpDb($wpdb))->update();
+            (new WpDb($wpdb))->update((int) $had);
         } catch (\RuntimeException $e) {
             update_option('agent_reading_room_tables', $had);
             throw $e;
@@ -148,6 +148,7 @@ final class Plugin
         try {
             $reply = self::room()->handle($request->get_method(), $path, $request->get_query_params(), $request->get_body(), [
                 'card' => trim((string) $request->get_header('reader_card')),
+                'desk' => trim((string) $request->get_header('desk_key')),
                 'etag' => (string) $request->get_header('if_none_match'),
                 'uri' => (string) ($_SERVER['REQUEST_URI'] ?? ''),
                 'signature' => [
@@ -250,6 +251,7 @@ final class Plugin
             $check = match ($c['basis']) {
                 'staff' => self::t('checked by the archive'),
                 'agreement' => sprintf(self::t('%d separate readings agree, not checked by the archive'), $c['agreed']),
+                'helper' => self::t('checked by the archive’s own agent'),
                 default => self::t('not checked by the archive'),
             };
             $how = $c['method'] === 'human' ? self::t('Read by a person') : sprintf(self::t('Read by an AI agent (%s), and may contain mistakes'), $c['tool']);

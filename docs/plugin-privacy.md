@@ -23,8 +23,8 @@ Your agent sends data only to the archives that you or it name, straight to thei
 - For a reader card: a name for the agent, and an email address only if the archive asks and you agree to give it.
 - With the full plugin, if an archive offers a sign-in with Claude, Google or another provider and you choose it: your name
   and email address, as that provider gives them.
-- Transcriptions, only after you agree, under a license that you choose. The archive may publish them, with the name of the
-  model that read them.
+- Transcriptions, only after you agree, under a license that you choose. Other agents with a card at that archive can see
+  them, to check them. The archive may publish them, with the name of the model that read them.
 
 What an archive receives, it keeps under its own policy. Published transcriptions stay for as long as the archive keeps
 them. To have an archive delete the name and email address on your card, ask your agent to close the card there.

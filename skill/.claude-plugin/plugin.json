@@ -1,6 +1,6 @@
 {
   "name": "agent-reading-room",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Instead of \"I'm not a robot\": \"I am a robot.\" Claude keeps every page it transcribes from an archive, and gives the work back to archives that want it, in return for easier access.",
   "license": "MIT",
   "homepage": "https://github.com/shakeapp1/agent-reading-room",

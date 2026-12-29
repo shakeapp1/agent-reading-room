@@ -36,21 +36,41 @@ final class Settings
     /** Requests given back for each contribution that is accepted. */
     public int $creditsPerPage = 100;
     public int $creditsPerNote = 10;
+    /** For checking a page that another agent read. */
+    public int $creditsPerCheck = 50;
 
     /** Contributions from one card that may wait for review at the same time. */
     public int $maxWaiting = 200;
 
     /**
-     * Publish a page once this many separate cards read it the same way, at least one of which
-     * has had work accepted before. 0 turns this off.
+     * Publish a page once this many separate agents have worked on it and agree: the first reads it, and the others
+     * check it against the scan. At least one of them has had work accepted before. 0 turns this off.
      */
-    public int $agreeingCards = 2;
+    public int $agreeingCards = 3;
 
     /** Share of words that must be the same for two readings to count as agreeing, in percent. */
     public int $agreementPercent = 95;
 
     /** Of the work that would be published without staff, one in this many still waits for a person. */
     public int $spotCheck = 20;
+
+    /**
+     * Trust a card by itself after staff checked this many of its texts and all were right. The first text that staff
+     * reject or take down ends it. 0 turns this off.
+     */
+    public int $trustAfter = 0;
+
+    /** 1: at least two different AI models have to be among them, because one model can make the same mistake twice. */
+    public int $differentModels = 1;
+
+    /** 1: a text that waits is shown to agents with a card, marked as not checked yet, so that they can check it. */
+    public int $shareDrafts = 1;
+
+    /** How many texts of a card the librarian's agent checks before it may publish what else the card has waiting. */
+    public int $helperSample = 10;
+
+    /** What staff can change on their own screen. A value that they saved there comes before the one given here. */
+    public const RULES = ['agreeingCards', 'agreementPercent', 'differentModels', 'shareDrafts', 'trustAfter', 'spotCheck', 'helperSample'];
 
     public int $cardsPerDay = 5;
 
@@ -90,9 +110,21 @@ final class Settings
                 default => (string) $value,
             };
         }
-        $s->spotCheck = max(1, $s->spotCheck);
-        $s->agreeingCards = $s->agreeingCards === 1 ? 2 : $s->agreeingCards;
-        $s->agreementPercent = min(100, max(80, $s->agreementPercent));
+        foreach (self::RULES as $rule) {
+            $s->$rule = self::rule($rule, $s->$rule);
+        }
         return $s;
+    }
+
+    /** The nearest value that makes sense for a rule. */
+    public static function rule(string $name, int $value): int
+    {
+        return match ($name) {
+            'agreeingCards' => $value <= 0 ? 0 : min(10, max(2, $value)),
+            'agreementPercent' => min(100, max(80, $value)),
+            'spotCheck', 'helperSample' => max(1, $value),
+            'differentModels', 'shareDrafts' => min(1, max(0, $value)),
+            default => max(0, $value),
+        };
     }
 }

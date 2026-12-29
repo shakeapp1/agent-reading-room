@@ -95,4 +95,118 @@ final class Text
     {
         return preg_match('~^https?://[^\s<>"\']+$~i', $url) === 1 && parse_url($url, PHP_URL_HOST) !== null;
     }
+
+    /** @return array<int, true> the numbers of the new words that are the same in the old text */
+    public static function kept(array $old, array $new): array
+    {
+        $kept = [];
+        [$start, $a, $b] = [0, count($old), count($new)];
+        while ($start < min($a, $b) && $old[$start] === $new[$start]) {
+            $kept[$start++] = true;
+        }
+        while (min($a, $b) > $start && $old[$a - 1] === $new[$b - 1]) {
+            $a--;
+            $kept[--$b] = true;
+        }
+        $old = array_slice($old, $start, $a - $start);
+        $new = array_slice($new, $start, $b - $start);
+        if (count($old) * count($new) > 10000) {
+            // Two long texts that differ in many places: matching them in order takes too long, so only the words count.
+            $has = array_flip($old);
+            foreach ($new as $i => $word) {
+                if (isset($has[$word])) {
+                    $kept[$start + $i] = true;
+                }
+            }
+            return $kept;
+        }
+        foreach (Layout::runs($old, $new) as [$from, $to]) {
+            foreach ($to as $k => $i) {
+                if ($new[$i] === ($old[$from[$k] ?? -1] ?? null)) {
+                    $kept[$start + $i] = true;
+                }
+            }
+        }
+        return $kept;
+    }
+
+    /**
+     * Where another reading of the same page has other words: the line of this text, its words there, and the other's.
+     * Two texts that differ almost everywhere have no such list.
+     *
+     * @return list<array{line: int, here: string, other: string}>
+     */
+    public static function differences(string $here, string $other): array
+    {
+        $a = $b = $lines = [];
+        foreach (explode("\n", $here) as $n => $line) {
+            foreach (preg_split('/\s+/u', $line, -1, PREG_SPLIT_NO_EMPTY) as $word) {
+                $a[] = $word;
+                $lines[] = $n + 1;
+            }
+        }
+        $b = preg_split('/\s+/u', $other, -1, PREG_SPLIT_NO_EMPTY);
+        for ($start = 0; $start < min(count($a), count($b)) && $a[$start] === $b[$start]; $start++);
+        for ($end = 0; $end < min(count($a), count($b)) - $start && $a[count($a) - 1 - $end] === $b[count($b) - 1 - $end]; $end++);
+        $from = array_slice($a, $start, count($a) - $start - $end);
+        $to = array_slice($b, $start, count($b) - $start - $end);
+        $out = [];
+        $before = false;
+        foreach (count($from) * count($to) > 40000 ? self::longRuns($from, $to) : Layout::runs($from, $to) as [$x, $y]) {
+            $words = [array_map(static fn (int $i): string => $from[$i], $x), array_map(static fn (int $i): string => $to[$i], $y)];
+            if ($words[0] === $words[1]) {
+                $before = false;
+                continue;
+            }
+            $line = $lines[min(count($a) - 1, $start + ($x[0] ?? 0))] ?? 1;
+            $here = implode(' ', $words[0]);
+            $there = implode(' ', $words[1]);
+            if ($before && end($out)['line'] === $line) {
+                $last = array_pop($out);
+                [$here, $there] = [trim("{$last['here']} $here"), trim("{$last['other']} $there")];
+            }
+            $out[] = ['line' => $line, 'here' => $here, 'other' => $there];
+            $before = true;
+        }
+        return $out;
+    }
+
+    /**
+     * The same as Layout::runs, for long texts that are nearly the same: after each difference it looks for the nearest place where
+     * two words in a row are the same again. When there is none nearby, it stops there.
+     *
+     * @return list<array{list<int>, list<int>}>
+     */
+    private static function longRuns(array $a, array $b): array
+    {
+        $runs = [];
+        for ($i = $j = 0; $i < count($a) || $j < count($b);) {
+            if (($a[$i] ?? null) === ($b[$j] ?? null)) {
+                $runs[] = [[$i++], [$j++]];
+                continue;
+            }
+            for ($far = 1, $found = null; $far <= 120 && $found === null; $far++) {
+                for ($x = 0; $x <= $far; $x++) {
+                    [$p, $q] = [$i + $x, $j + $far - $x];
+                    if ($p <= count($a) && $q <= count($b) && ($a[$p] ?? null) === ($b[$q] ?? null) && ($a[$p + 1] ?? null) === ($b[$q + 1] ?? null)) {
+                        $found = [$x, $far - $x];
+                        break;
+                    }
+                }
+            }
+            if ($found === null) {
+                break;
+            }
+            $runs[] = [$found[0] > 0 ? range($i, $i + $found[0] - 1) : [], $found[1] > 0 ? range($j, $j + $found[1] - 1) : []];
+            $i += $found[0];
+            $j += $found[1];
+        }
+        return $runs;
+    }
+
+    /** Whether two pieces of text have the same words. Signs and capital letters do not count. */
+    public static function sameWords(string $a, string $b): bool
+    {
+        return self::words($a) == self::words($b);
+    }
 }

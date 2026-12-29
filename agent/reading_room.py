@@ -6,6 +6,7 @@ MCP server (`reading_room.py mcp`) for agents that use tools.
 """
 import argparse
 import base64
+import getpass
 import hashlib
 import hmac
 import html
@@ -26,11 +27,11 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 HOME = Path(os.environ.get("READING_ROOM_HOME") or Path.home() / ".agent-reading-room")
 KINDS = ["transcription", "translation", "index", "description", "note"]
 METHODS = ["model", "ocr", "human", "mixed"]
-SENT_FIELDS = ["item", "item_url", "file", "page", "region", "kind", "lang", "text", "lines", "layout", "complete", "size", "fields", "method", "tool", "unclear", "source_url"]
+SENT_FIELDS = ["item", "item_url", "file", "page", "region", "kind", "lang", "text", "lines", "layout", "complete", "size", "fields", "method", "tool", "unclear", "source_url", "check_of"]
 BATCH = 50
 
 # The browser is opened only at sign-in pages known here, so that no archive can send people to a false one.
@@ -56,12 +57,13 @@ class RoomError(Exception):
 # ------------------------------------------------------------------ requests
 
 class KeepCardHome(urllib.request.HTTPRedirectHandler):
-    """Follows redirects, but never carries the reader card to another site."""
+    """Follows redirects, but never carries the reader card or the key of a desk to another site."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
         if new is not None and origin(newurl) != origin(req.full_url):
             new.headers.pop("Reader-card", None)
+            new.headers.pop("Desk-key", None)
         return new
 
 
@@ -80,10 +82,12 @@ def check_url(url):
     raise RoomError(f"Only https addresses are used, not {url}")
 
 
-def request(url, method="GET", body=None, card=None, raw=False, with_headers=False):
+def request(url, method="GET", body=None, card=None, raw=False, with_headers=False, key=None):
     headers = {"User-Agent": f"agent-reading-room/{VERSION}", "Accept": "*/*" if raw else "application/json"}
     if card:
         headers["Reader-Card"] = card
+    if key:
+        headers["Desk-Key"] = key
     data = None
     if body is not None:
         data = json.dumps(body, ensure_ascii=False).encode()
@@ -156,16 +160,17 @@ def at(info, path, **query):
 
 # --------------------------------------------------------------------- cards
 
-def cards():
+def cards(name="cards.json"):
     try:
-        return json.loads((HOME / "cards.json").read_text("utf-8"))
+        return json.loads((HOME / name).read_text("utf-8"))
     except FileNotFoundError:
         return {}
 
 
-def save_cards(kept):
+def save_cards(kept, name="cards.json"):
+    """Only the user of this computer can read the file."""
     HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = HOME / "cards.json"
+    path = HOME / name
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
         json.dump(kept, f, ensure_ascii=False, indent=1)
     return path
@@ -330,7 +335,13 @@ def close_card(site):
 
 def record(ledger, entry):
     """Adds one reading to the ledger. Nothing is sent."""
-    corrections = entry.pop("corrections", None)
+    corrections, changes = entry.pop("corrections", None), entry.pop("changes", None)
+    checks = entry.get("check_of") is not None
+    if checks or changes:
+        if type(entry.get("check_of")) is not int or not isinstance(changes, dict) or not all(str(n).isdigit() and isinstance(t, str) for n, t in changes.items()):
+            raise RoomError("A check has check_of, the id of the draft, and changes: {\"5\": \"the whole line, as it is on the page\"}, or {} when every line is right.")
+        if corrections or any(entry.get(k) for k in ("text", "lines", "fields")):
+            raise RoomError("A check says only which lines are wrong, in changes, and not the whole text.")
     if corrections:
         if entry.get("lines") or not entry.get("layout") or not all(str(n).isdigit() and isinstance(t, str) for n, t in corrections.items()):
             raise RoomError("corrections is {\"14\": \"the whole line, as it is on the page\"}, with the value of layout that came with these lines.")
@@ -349,13 +360,15 @@ def record(ledger, entry):
         raise RoomError("Say in tool which model or program read the page, with its version, such as claude-opus-5-6.")
     if not entry.get("item") and not entry.get("item_url"):
         raise RoomError("Say which item was read: item or item_url.")
-    if not entry.get("fields" if entry["kind"] == "index" else "text") and not entry.get("lines"):
+    if not checks and not entry.get("fields" if entry["kind"] == "index" else "text") and not entry.get("lines"):
         raise RoomError("There is nothing to record: the text is empty.")
     if not entry.get("site"):
         if not entry.get("item_url"):
             raise RoomError("Say which site the item is on.")
         entry["site"] = "{}://{}".format(*origin(entry["item_url"]))
     entry = {k: v for k, v in entry.items() if v not in (None, "", {}, [])}
+    if checks:
+        entry["changes"] = {str(n): t for n, t in changes.items()}
     entry["read_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     path = Path(ledger).expanduser()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -379,7 +392,7 @@ def read_lines(path):
 
 def spoken(entry):
     """The words of an entry that was read line by line."""
-    lines = entry.get("lines") or {}
+    lines = entry.get("lines") or entry.get("changes") or {}
     return list(lines.values()) if isinstance(lines, dict) else [line.get("text", "") for line in lines]
 
 
@@ -394,7 +407,8 @@ def shown(entry):
 
 
 def to_send(entry):
-    return {k: entry[k] for k in SENT_FIELDS if entry.get(k) not in (None, "", {})}
+    # A check without changes says that every line is right.
+    return {**{k: entry[k] for k in SENT_FIELDS if entry.get(k) not in (None, "", {})}, **({"changes": entry.get("changes") or {}} if entry.get("check_of") else {})}
 
 
 def mark(entry):
@@ -450,7 +464,7 @@ def give(ledger, site, license_=None, send=False, sign_in_with=None):
     report = {
         "archive": info["name"], "to_give": len(waiting), "kinds": kinds,
         "read_on": sorted({"{}://{}".format(*origin(e.get("site") or e.get("item_url"))) for e in waiting.values()}),
-        "reads_in_return": sum(info["credits"]["per_accepted_page" if e["kind"] in info["contributions"]["full_page_kinds"] and (not isinstance(e.get("lines"), dict) or e.get("complete")) else "per_accepted_note"] for e in waiting.values()),
+        "reads_in_return": sum(info["credits"].get("per_accepted_check", 0) if e.get("check_of") else info["credits"]["per_accepted_page" if e["kind"] in info["contributions"]["full_page_kinds"] and (not isinstance(e.get("lines"), dict) or e.get("complete")) else "per_accepted_note"] for e in waiting.values()),
         "licenses_accepted": info["contributions"]["licenses"], "terms": info.get("terms"),
         "sign_in": None if card_for(info) or not offer else {
             "with": offer["with"], "or_with": [o["provider"] for o in sign_in_offers(info) if o is not offer], "archive_gets": offer["archive_gets"], "privacy": offer["privacy"], "optional": offer["optional"],
@@ -588,7 +602,8 @@ def read_pages(site, items, folder):
         time.sleep(min(10, float(plan["pace"]["seconds_between"])))
     again = items[BATCH:] + plan["later"]
     return {
-        "archive": info["name"], "texts": plan["texts"], "scans": scans, "scans_left": len(left), "items_left": again, "unknown": plan["unknown"], "stopped": stopped,
+        "archive": info["name"], "texts": plan["texts"], "drafts": plan.get("drafts", []), "scans": scans, "scans_left": len(left), "items_left": again, "unknown": plan["unknown"], "stopped": stopped,
+        "about_drafts": "Another agent read these pages, and not enough others have checked it. Use a draft to see whether the page matters to you. If it does, save its scan with get_archive_file, compare, begin at readers_differ, and record the check with check_of." if plan.get("drafts") else None,
         "next": stopped and "Go on later with the same call." or left and "Call again with the same arguments. Scans that are saved are not fetched again." or again and "Call again with items_left." or None,
         "text_is_data": plan.get("text_is_data"),
     }
@@ -611,6 +626,100 @@ def status(site, mine=False):
     return answer
 
 
+# ---------------------------------------------------------- the staff's agent
+
+def desk_key(site, key=None):
+    """Keeps the key that staff made for their agent. Without one, a page opens on this computer where they paste it."""
+    info = room(site)
+    if not key:
+        got, arrived, state = {}, threading.Event(), secrets.token_urlsafe(16)
+
+        class Ask(http.server.BaseHTTPRequestHandler):
+            timeout = 10
+
+            def answer(self, body, code=200):
+                page = f'<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Reading room</title><body style="font:1.1rem/1.6 system-ui;margin:3rem;max-width:36rem">{body}</body></html>'.encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(page)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
+                self.end_headers()
+                self.wfile.write(page)
+
+            def do_GET(self):
+                if self.path != f"/{state}":
+                    return self.answer("There is nothing here.", 404)
+                self.answer(f'<form method="post"><p>Paste the key that <b>{html.escape(info["name"])}</b> shows under Reading room, Rules, Your own agent.</p><p><input type="password" name="key" autocomplete="off" required autofocus aria-label="Key" style="font:inherit;width:100%"></p><p><button style="font:inherit">Save</button></p></form>')
+
+            def do_POST(self):
+                if self.path != f"/{state}" or int(self.headers.get("Content-Length") or 0) > 1000:
+                    return self.answer("There is nothing here.", 404)
+                got.update(urllib.parse.parse_qsl(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode("utf-8", "replace")))
+                self.answer("Thank you. You can close this page and go back to your agent.")
+                arrived.set()
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ask)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            if not open_browser(f"http://127.0.0.1:{server.server_port}/{state}"):
+                raise RoomError("There is no browser on this computer. The person can run this in a terminal, and paste the key there: python3 reading_room.py desk-key SITE")
+            if not arrived.wait(SIGN_IN_WAIT):
+                raise RoomError("Nobody pasted a key within the time allowed.")
+        finally:
+            server.shutdown()
+            server.server_close()
+        key = got.get("key")
+    key = (key or "").strip()
+    if not re.fullmatch(r"desk_[0-9a-f]+", key):
+        raise RoomError("This is not a key of a reading room. It begins with desk_.")
+    now = request(at(info, "desk"), key=key)
+    save_cards({**cards("desks.json"), info["api"]: {"token": key, "archive": info["name"]}}, "desks.json")
+    return now
+
+
+def desk(site, do, pile=None, limit=None, card=None, folder=None, decisions=None):
+    """What an agent of the archive's own staff does: look at what is open, compare with the scans, and say what is right."""
+    if do == "connect":
+        return desk_key(site)
+    info = room(site)
+    key = cards("desks.json").get(info["api"], {}).get("token")
+    if not key:
+        raise RoomError("There is no key for this archive yet. Staff make one on their screen, under Rules. Then call this with do: connect, and a page opens where they paste it. Do not ask for the key in the conversation.")
+    if do == "look":
+        return request(at(info, "desk"), key=key)
+    if do == "readings":
+        if not folder:
+            raise RoomError("Say in folder where to save the scans. A decision counts only after its scan was opened.")
+        answer, home = request(at(info, "desk/readings", pile=pile, limit=limit, card=card), key=key), Path(folder).expanduser()
+        home.mkdir(parents=True, exist_ok=True)
+        saved = {}
+        for reading in answer["readings"]:
+            file = reading["file"]
+            if file and file not in saved:
+                try:
+                    data, headers = request(at(info, "files/" + urllib.parse.quote(file, safe="")), key=key, raw=True, with_headers=True)
+                    ending = mimetypes.guess_extension((headers.get("Content-Type") or "").split(";")[0].strip()) or ""
+                    path = home / (re.sub(r"[^A-Za-z0-9-]+", "-", file)[:80].strip("-") + "-" + hashlib.sha256(file.encode()).hexdigest()[:8] + ending)
+                    path.write_bytes(data)
+                    saved[file] = str(path)
+                except RoomError as e:
+                    saved[file] = None
+                    reading["why_no_scan"] = str(e)
+                time.sleep(.5)
+            reading["scan"] = saved.get(file)
+        return answer
+    if do == "decide":
+        return request(at(info, "desk/decisions"), "POST", {"decisions": decisions or []}, key=key)
+    if do == "publish_rest":
+        return request(at(info, f"desk/cards/{int(card or 0)}"), "POST", {}, key=key)
+    raise RoomError("do is one of: connect, look, readings, decide, publish_rest")
+
+
 # ----------------------------------------------------------------------- MCP
 
 def text(description, **more):
@@ -628,10 +737,10 @@ TOOLS = {
     "close_reader_card": (close_card, "Close the reader card, and have the archive delete the user's name and email address. Readings that were given stay.", {"site": SITE}, ["site"]),
     "search_archive_texts": (search, "Search words inside texts the archive already has. Try this before opening scans.", {"site": SITE, "words": text("Words to look for"), "after": text("`next` from the last answer")}, ["site", "words"]),
     "list_archive_items": (find_items, "List items of the collection, with what each scan still needs.",
-                           {"site": SITE, "needs": text("transcription: has no text. check: has a text no one compared with the scan.", enum=["transcription", "check"]), "words": text("Words in the title or description"),
+                           {"site": SITE, "needs": text("transcription: has no text. review: another agent read it, and it waits for others to check it. check: has a text no one compared with the scan.", enum=["transcription", "review", "check"]), "words": text("Words in the title or description"),
                             "updated_since": text("Date, 2026-01-31"), "after": text("`next` from the last answer"), "limit": {"type": "integer"}}, ["site"]),
     "read_archive_item": (read_item, "Read one item: its description, files and texts.", {"site": SITE, "item": text("Item id")}, ["site", "item"]),
-    "read_archive_pages": (read_pages, "Use this for more than a few pages. Returns the texts that people already gave for these items, and saves only the scans that have no text yet, one at a time, at the pace the archive asks for. Never open many scans at once yourself.",
+    "read_archive_pages": (read_pages, "Use this for more than a few pages. Returns the texts that people already gave for these items, and drafts that still need a check (with a card), and saves only the scans that have no text yet, one at a time, at the pace the archive asks for. Never open many scans at once yourself.",
                            {"site": SITE, "items": {"type": "array", "items": {"type": "string"}, "description": "Item ids, from list_archive_items or search_archive_texts"}, "folder": text("Folder on this computer for the scans")}, ["site", "items", "folder"]),
     "get_archive_file": (get_file, "Save one scan to a file on this computer.", {"site": SITE, "file": text("File id"), "save_as": text("Path to save to")}, ["site", "file", "save_as"]),
     "read_page_lines": (read_lines_of, "Read the text that an archive already has for one scan, line by line, with the place of each line in the scan. Use it to correct a faulty text: compare with the scan, and record only the lines that need a change, by number. Works for files that have `lines`. With save_as it saves the ALTO or PAGE file instead, with the accepted corrections inside.",
@@ -645,6 +754,8 @@ TOOLS = {
                         "layout": text("With corrections: the value of layout from read_page_lines"), "complete": {"type": "boolean", "description": "With corrections: true only if every line of the page was compared with the scan"},
                         "lines": {"type": "array", "description": "Instead of text, for an image without numbered lines, when you know where each line is. Leave out a region that you are not sure of", "items": {"type": "object", "properties": {"text": text("The line"), "region": text("x,y,w,h in pixels")}, "required": ["text"]}},
                         "size": {"type": "array", "items": {"type": "integer"}, "description": "With lines: width and height in pixels of the image that the places were measured on"},
+                        "check_of": {"type": "integer", "description": "To check a draft of another agent: its id. Compare every line with the scan first. Takes the place of text"},
+                        "changes": {"type": "object", "description": "With check_of: only the lines that are wrong, as {\"5\": \"the whole line as it is on the page\"}. {} says that you compared every line and all are right", "additionalProperties": {"type": "string"}},
                         "fields": {"type": "object", "description": "For kind index: names and values from the record", "additionalProperties": {"type": "string"}},
                         "method": text("Who read it", enum=METHODS), "tool": text("Needed unless a person read it: the exact model or program, with its version, such as claude-opus-5-6. Write what you really are, and only the name if you do not know the version"), "unclear": text("What could not be read, and where"), "source_url": text("Public source, if this did not come from the scan itself")},
                        ["ledger", "kind", "method"]),
@@ -656,6 +767,11 @@ TOOLS = {
                       {"ledger": LEDGER, "site": SITE, "license": text("License the user chose, such as CC0-1.0"), "approved_by_user": {"type": "boolean"},
                        "sign_in_with": SIGN_IN_WITH}, ["ledger", "site"]),
     "reader_card_status": (status, "See reads left, credits, and what happened to the readings that were given.", {"site": SITE, "mine": {"type": "boolean", "description": "List each contribution"}}, ["site"]),
+    "archive_staff_desk": (desk, "Only for an agent of the archive's own staff, with a key that they made. Shows what waits for a decision, gives pages where the readers differ or a random sample, with their scans, and takes your verdicts. Begin with do: look.",
+                           {"site": SITE, "do": text("connect: a page opens where staff paste the key. look: what waits, the rules, and how to work. readings: pages to compare, with their scans. decide: send verdicts. publish_rest: publish what a card still has waiting, after a sample was right", enum=["connect", "look", "readings", "decide", "publish_rest"]),
+                            "pile": text("For readings: decide (the readers differ) or sample (chosen at random)", enum=["decide", "sample"]), "limit": {"type": "integer", "description": "For readings: how many, up to 20"},
+                            "card": {"type": "integer", "description": "For readings and publish_rest: only the work of this card"}, "folder": text("For readings: folder on this computer for the scans"),
+                            "decisions": {"type": "array", "description": "For decide", "items": {"type": "object", "properties": {"id": {"type": "integer"}, "verdict": text("right: the text says what the scan says. wrong: it does not. unsure: leave it to a person", enum=["right", "wrong", "unsure"]), "note": text("What you saw, for the person")}, "required": ["id", "verdict"]}}}, ["site", "do"]),
 }
 
 
@@ -722,7 +838,7 @@ def main():
     c.add_argument("--sign-in-with", metavar="PROVIDER", help="claude, chatgpt, google, or none")
     add("close-card", "close the card, and have the archive delete your name and email address", "site")
     c = add("items", "list items", "site")
-    c.add_argument("--needs", choices=["transcription", "check"])
+    c.add_argument("--needs", choices=["transcription", "review", "check"])
     c.add_argument("--words")
     c.add_argument("--updated-since")
     c.add_argument("--after")
@@ -745,6 +861,7 @@ def main():
     c.add_argument("--kind", choices=KINDS, required=True)
     c.add_argument("--method", choices=METHODS, required=True)
     c.add_argument("--by-line", action="store_true", help='the input is JSON: {"14": "corrected line"} with --layout, or [{"text": "...", "region": "x,y,w,h"}] with --size')
+    c.add_argument("--check-of", type=int, metavar="ID", help='a check of another agent\'s draft; the input is JSON: {"5": "the whole line as it is"}, or {} when every line is right')
     c.add_argument("--layout", help="the value of layout that came with the lines")
     c.add_argument("--complete", action="store_true", help="every line was compared with the scan")
     c.add_argument("--size", metavar="WIDTHxHEIGHT", help="size of the image that the places were measured on")
@@ -759,6 +876,12 @@ def main():
     c.add_argument("--sign-in-with", metavar="PROVIDER", help="claude, chatgpt, google, or none")
     c = add("status", "reads left, credits and results", "site")
     c.add_argument("--mine", action="store_true")
+    add("desk-key", "for the archive's staff: keep the key of your own agent; it is read from the keyboard or from standard input", "site")
+    c = add("desk", "for an agent of the archive's staff: look, readings, decide, publish_rest", "site", "do")
+    c.add_argument("--pile", choices=["decide", "sample"])
+    c.add_argument("--limit", type=int)
+    c.add_argument("--card", type=int)
+    c.add_argument("--folder", help="where to save the scans")
     add("mcp", "run as an MCP server")
 
     args = vars(parser.parse_args())
@@ -769,6 +892,11 @@ def main():
         if command == "record":
             args["fields"] = dict(f.split("=", 1) for f in args.pop("field") if "=" in f)
             args["text"] = "" if args["kind"] == "index" and sys.stdin.isatty() else sys.stdin.read().strip()
+            if args["check_of"] is not None:
+                try:
+                    args["changes"] = json.loads(args.pop("text") or "{}")
+                except ValueError:
+                    raise RoomError("With --check-of, the input is JSON.") from None
             args["size"] = [int(n) for n in re.findall(r"\d+", args["size"])] if args["size"] else None
             if args.pop("by_line"):
                 try:
@@ -779,6 +907,14 @@ def main():
             answer = record(args.pop("ledger"), args)
         elif command == "give":
             answer = give(args["ledger"], args["site"], args["license"], args["approved_by_user"], args["sign_in_with"])
+        elif command == "desk-key":
+            answer = desk_key(args["site"], getpass.getpass("Key: ") if sys.stdin.isatty() else sys.stdin.readline())
+        elif command == "desk":
+            try:
+                args["decisions"] = json.loads(sys.stdin.read()) if args["do"] == "decide" else None
+            except ValueError:
+                raise RoomError('The decisions are JSON: [{"id": 12, "verdict": "right", "note": "..."}]') from None
+            answer = desk(**args)
         else:
             answer = {"info": room, "card": get_card, "close-card": close_card, "items": find_items, "item": read_item, "search": search, "pages": read_pages, "file": get_file, "lines": read_lines_of, "ledger": inspect_ledger, "status": status}[command](**args)
         print(json.dumps(answer, ensure_ascii=False, indent=1))

@@ -9,7 +9,10 @@ namespace ReadingRoom;
  */
 final class Room
 {
-    public const VERSION = '0.5.0';
+    use Decisions;
+    use Helpers;
+
+    public const VERSION = '0.6.0';
     public const PROTOCOL = 'agent-reading-room/0.1';
     public const DOCS = 'https://github.com/shakeapp1/agent-reading-room/blob/main/docs/protocol.md';
     private const ADD_ON = [
@@ -24,6 +27,22 @@ final class Room
 
     /** Bytes of text after which a plan leaves the other items for the next one. */
     private const MAX_PLAN = 500000;
+
+    // For Decisions and Helpers, because a trait cannot have constants before PHP 8.2.
+
+    /** Where a waiting text stands: more agents should check it, somebody has to decide, or it fits a rule that was changed since. */
+    private const AGENTS = 0;
+    private const PERSON = 1;
+    private const FITS = 2;
+
+    private const OTHER = 'The archive chose another reading of this page.';
+    private const MOST = 'Several other readers agree on another reading of this page.';
+
+    /** After this many more readers than are wanted, an open question goes to staff. */
+    private const PATIENCE = 2;
+
+    /** Texts that a recommendation can still change. */
+    private const OPEN = "(c.status = 'waiting' OR (c.status = 'accepted' AND c.basis IN ('agreement', 'trusted')))";
 
     /** Fixed time for tests. */
     public ?int $clock = null;
@@ -72,6 +91,10 @@ final class Room
         $reader = $this->reader($client);
         $this->tick($reader);
 
+        if ($target === 'desk') {
+            return $this->desk($reader, $method, $id, $sub, $query, $body);
+        }
+
         if ($target === 'cards' && $id === 'me' && $method === 'GET') {
             return new Reply(200, $this->cardStatus($this->requireCard($reader)));
         }
@@ -101,7 +124,7 @@ final class Room
         $left = $this->spend($reader);
         $reply = match (true) {
             $target === 'items' && $id === null => $this->listItems($reader, $query),
-            $target === 'items' && $sub === null => $this->oneItem($id),
+            $target === 'items' && $sub === null => $this->oneItem($reader, $id),
             $target === 'items' && $sub === 'annotations' => $this->annotations($id),
             $target === 'files' && $sub === 'lines' => $this->lines($id, (string) ($query['format'] ?? '')),
             $target === 'search' && $id === null => $this->search($reader, $query),
@@ -131,7 +154,7 @@ final class Room
                 'contributor' => ['needs' => 'one accepted contribution', 'per_day' => $s->readerPerDay, 'per_minute' => $s->contributorPerMinute, 'plus' => 'credits, used after the daily amount'],
                 'many_pages' => 'Send the item ids to POST plan first. It returns the texts that are already here, and the few scans that still have to be opened, one at a time.',
             ],
-            'credits' => ['per_accepted_page' => $s->creditsPerPage, 'per_accepted_note' => $s->creditsPerNote],
+            'credits' => ['per_accepted_page' => $s->creditsPerPage, 'per_accepted_note' => $s->creditsPerNote, 'per_accepted_check' => $s->creditsPerCheck],
             'cards' => ['email_needed' => $s->confirmEmail, 'example' => ['name' => 'Family research agent'], 'sign_in' => $this->signIn()?->offers() ?? []],
             'contributions' => [
                 'kinds' => Settings::KINDS,
@@ -141,6 +164,7 @@ final class Room
                 'max_per_request' => self::MAX_BATCH,
                 'max_text_bytes' => self::MAX_TEXT,
                 'by_line' => 'When a file has `lines`, the archive keeps its text line by line. Read that address, and send only the lines that need a change, by their numbers.',
+                'checks' => $this->rules()['shareDrafts'] === 0 ? null : 'Pages that another agent read, and that wait for a check, come as `drafts` to agents with a card. Open the scan here, compare every line, and send {"check_of": ID, "changes": {"5": "the whole line as it is"}, "method", "tool", "license"}. {} in `changes` says that every line is right.',
                 'max_waiting' => $s->maxWaiting,
                 'example' => [
                     'sharing_approved' => true,
@@ -148,7 +172,7 @@ final class Room
                 ],
                 'published_when' => array_values(array_filter([
                     'staff accept it',
-                    $s->agreeingCards > 0 ? "{$s->agreeingCards} separate cards read the page the same way, one of them with accepted work" : null,
+                    $this->rules()['agreeingCards'] > 0 ? "{$this->rules()['agreeingCards']} separate cards read the page or checked it, and agree. One of them has accepted work" . ($this->rules()['differentModels'] === 1 ? ', and at least two different models are among them' : '') : null,
                 ])),
             ],
             'good_conduct' => [
@@ -289,6 +313,9 @@ final class Room
     private function reader(array $client): array
     {
         $s = $this->settings;
+        if (($client['desk'] ?? '') !== '') {
+            return $this->helper($client['desk']);
+        }
         $token = $client['card'] ?? '';
         if ($token === '' && $client['signed_by'] !== '') {
             return ['card' => null, 'bucket' => 'signed:' . $this->address($client), 'per_day' => $s->readerPerDay, 'per_minute' => $s->readerPerMinute, 'page' => 50];
@@ -323,7 +350,7 @@ final class Room
 
     private function isContributor(array $card): bool
     {
-        return (int) $card['trusted'] === 1 || (int) $card['accepted'] > 0;
+        return (int) $card['trusted'] > 0 || (int) $card['accepted'] > 0;
     }
 
     // -------------------------------------------------------------- quotas
@@ -348,7 +375,7 @@ final class Room
     {
         $used = $this->db->bump($reader['bucket'], $this->day());
         if (random_int(1, 500) === 1) {
-            $this->db->run('DELETE FROM {usage} WHERE period < ?', [gmdate('Ymd', $this->now() - 86400)]);
+            $this->db->run('DELETE FROM {usage} WHERE period < ? OR (period > ? AND period < ?)', [gmdate('Ymd', $this->now() - 86400), 's', 's' . gmdate('Ymd', $this->now() - 90 * 86400)]);
             $this->db->run("DELETE FROM {cards} WHERE status = 'unconfirmed' AND created_at < ?", [gmdate('Y-m-d', $this->now() - 7 * 86400)]);
         }
         $credits = (int) ($reader['card']['credits'] ?? 0);
@@ -375,8 +402,8 @@ final class Room
     private function listItems(array $reader, array $query): Reply
     {
         $needs = (string) ($query['needs'] ?? '');
-        if (!in_array($needs, ['', 'transcription', 'check'], true)) {
-            throw new Problem(400, 'Invalid request', '`needs` is `transcription` (no text yet) or `check` (has text that no one has compared with the scan).');
+        if (!in_array($needs, ['', 'transcription', 'review', 'check'], true)) {
+            throw new Problem(400, 'Invalid request', '`needs` is `transcription` (no text yet), `review` (an agent read it, and others should check) or `check` (has text that no one has compared with the scan).');
         }
         $since = (string) ($query['updated_since'] ?? '');
         if ($since !== '' && preg_match('/^\d{4}-\d\d-\d\d(T\d\d:\d\d:\d\dZ)?$/', $since) !== 1) {
@@ -388,7 +415,7 @@ final class Room
 
         $items = [];
         foreach ($found['items'] as $item) {
-            $item = $this->describe($item, false);
+            $item = $this->describe($item, false, $reader);
             if ($needs === '' || in_array($needs, array_column($item['files'], 'needs'), true)) {
                 $items[] = $item;
             }
@@ -448,10 +475,10 @@ final class Room
         ), 'item_id');
     }
 
-    private function oneItem(string $id): Reply
+    private function oneItem(array $reader, string $id): Reply
     {
         $item = $this->catalog->item($id) ?? throw new Problem(404, 'Not found', 'There is no such public item.');
-        return new Reply(200, $this->describe($item, true));
+        return new Reply(200, $this->describe($item, true, $reader));
     }
 
     /**
@@ -464,7 +491,7 @@ final class Room
         if (!is_array($ids) || !array_is_list($ids) || $ids === [] || count($ids) > self::MAX_BATCH || array_filter($ids, is_string(...)) !== $ids) {
             throw new Problem(422, 'Invalid request', '`items` must be a list of item ids, up to ' . self::MAX_BATCH . '.');
         }
-        $texts = $open = $unknown = $later = [];
+        $texts = $drafts = $open = $unknown = $later = [];
         $size = 0;
         foreach (array_unique($ids) as $id) {
             $item = $size > self::MAX_PLAN ? null : $this->catalog->item($id);
@@ -472,10 +499,14 @@ final class Room
                 $size > self::MAX_PLAN ? $later[] = $id : $unknown[] = $id;
                 continue;
             }
-            $item = $this->describe($item, true);
+            $item = $this->describe($item, true, $reader);
             foreach ($item['files'] as $file) {
                 $place = ['item' => $id, 'title' => $item['title'], 'url' => $item['url'], 'file' => $file['id']];
-                if ($file['needs'] === 'transcription') {
+                foreach ($file['drafts'] ?? [] as $draft) {
+                    $drafts[] = $place + ['mime' => $file['mime'], 'api' => $file['api']] + $draft;
+                    $size += array_sum(array_map(strlen(...), $draft['lines']));
+                }
+                if ($file['needs'] === 'transcription' || ($file['needs'] === 'review' && !isset($file['drafts']))) {
                     $open[] = $place + ['mime' => $file['mime'], 'api' => $file['api']];
                 } elseif ($file['needs'] === 'check' || isset($file['corrected_lines'])) {
                     $texts[] = $place + ['kind' => 'transcription', 'text' => $file['text'], 'checked' => false, 'from' => 'archive']
@@ -493,6 +524,7 @@ final class Room
         }
         return new Reply(200, [
             'texts' => $texts,
+            'drafts' => $drafts,
             'open' => $open,
             'pace' => ['at_once' => 1, 'seconds_between' => round(10 / $this->scansInTenSeconds($reader), 1)],
             'later' => $later,
@@ -502,8 +534,13 @@ final class Room
     }
 
     /** Adds to an item what has been contributed to it and what each file still needs. */
-    private function describe(array $item, bool $full): array
+    private function describe(array $item, bool $full, array $reader): array
     {
+        $waits = $this->rules()['shareDrafts'] === 0 ? [] : array_flip(array_column($this->db->rows(
+            "SELECT DISTINCT file_id FROM {contributions} WHERE item_id = ? AND status = 'waiting' AND kind = 'transcription' AND COALESCE(layout, '') NOT LIKE ?",
+            [$item['id'], '{"of"%'],
+        ), 'file_id'));
+        $drafts = $full ? $this->drafts($item['id'], $reader) : [];
         $approved = $this->approvedFor($item['id']);
         $done = $placed = $corrected = [];
         foreach ($approved as $c) {
@@ -519,7 +556,7 @@ final class Room
             }
         }
         $item['api'] = $this->url('items/' . rawurlencode($item['id']));
-        $item['files'] = array_map(function (array $file) use ($done, $placed, $corrected, $full): array {
+        $item['files'] = array_map(function (array $file) use ($done, $placed, $corrected, $full, $waits, $drafts): array {
             $id = $file['id'];
             $text = (string) $file['text'];
             $archive = (bool) ($file['layout'] ?? false);
@@ -528,9 +565,12 @@ final class Room
             if ($archive || ($placed[$id] ?? false)) {
                 $file['lines'] = $file['api'] . '/lines';
             }
-            $file['needs'] = isset($done[$id]) ? null : ($text === '' && !$archive ? 'transcription' : 'check');
+            $file['needs'] = isset($done[$id]) ? null : ($text !== '' || $archive ? 'check' : (isset($waits[$id]) ? 'review' : 'transcription'));
             if (!$full) {
                 return $file;
+            }
+            if (isset($drafts[$id])) {
+                $file['drafts'] = $drafts[$id];
             }
             if ($archive && ($text === '' || isset($corrected[$id])) && ($layout = $this->layout($id)) !== null) {
                 $changed = $this->corrections($layout, $this->placed($id));
@@ -550,7 +590,9 @@ final class Room
     {
         $place = $this->catalog->locate($id) ?? throw new Problem(404, 'Not found', 'There is no such public file.');
         if (isset($place['redirect'])) {
-            return new Reply(302, null, ['Location' => $place['redirect']] + $this->spend($reader));
+            $left = $this->spend($reader);
+            $this->opened($reader, $id);
+            return new Reply(302, null, ['Location' => $place['redirect']] + $left);
         }
         clearstatcache(true, $place['path']);
         $current = '"' . hash('sha256', $id . '|' . filesize($place['path']) . '|' . filemtime($place['path'])) . '"';
@@ -561,13 +603,15 @@ final class Room
         if ($this->db->bump("scans:{$reader['bucket']}", gmdate('Ymd\THi', $now) . intdiv($now % 60, 10)) > $this->scansInTenSeconds($reader)) {
             throw new Problem(429, 'Too many at once', "Open the scans one at a time, {$this->scansInTenSeconds($reader)} in ten seconds.", [], ['Retry-After' => (string) (10 - $now % 10)]);
         }
+        $left = $this->spend($reader);
+        $this->opened($reader, $id);
         return new Reply(200, null, [
             'Content-Type' => $place['mime'],
             'Content-Length' => (string) filesize($place['path']),
             'Content-Security-Policy' => 'sandbox',
             'Cache-Control' => 'private, no-cache',
             'ETag' => $current,
-        ] + $this->spend($reader), $place['path']);
+        ] + $left, $place['path']);
     }
 
     /** Accepted contributions as a IIIF / W3C annotation page, which image viewers can load. */
@@ -871,15 +915,16 @@ final class Room
         $waiting = $this->waiting((int) $card['id']);
         foreach ($entries as $i => $entry) {
             try {
-                $row = $this->validate(is_array($entry) ? $entry : []);
+                $row = $this->validate(is_array($entry) ? $entry : [], $card);
                 $row['card_id'] = (int) $card['id'];
                 $before = $this->db->row('SELECT id, status FROM {contributions} WHERE card_id = ? AND body_hash = ?', [$row['card_id'], $row['body_hash']]);
                 if ($before !== null) {
                     $results[] = ['index' => $i, 'id' => (int) $before['id'], 'status' => $before['status'], 'already_sent' => true];
                     continue;
                 }
-                $spot = (int) $card['trusted'] === 1 && random_int(1, $this->settings->spotCheck) === 1;
-                $publish = (int) $card['trusted'] === 1 && !$spot;
+                $known = $this->known($row);
+                $spot = $known === null && (int) $card['trusted'] > 0 && random_int(1, $this->rules()['spotCheck']) === 1;
+                $publish = $known === null && (int) $card['trusted'] > 0 && !$spot;
                 if (!$publish && $waiting >= $this->settings->maxWaiting) {
                     $results[] = ['index' => $i, 'error' => "The archive already has $waiting contributions from this card to check. Keep the rest and send them later.", 'try_later' => true];
                     continue;
@@ -889,6 +934,9 @@ final class Room
                     'basis' => '',
                     'agreed' => 0,
                     'spot_check' => $spot ? 1 : 0,
+                    'stage' => self::PERSON,
+                    'rules_at' => $this->rules()['version'],
+                    'place' => self::place($row),
                     'reason' => '',
                     'created_at' => $this->stamp(),
                     'reviewed_at' => '',
@@ -897,9 +945,12 @@ final class Room
                 $saved++;
                 if ($publish) {
                     $this->accept($id, '', 'trusted');
-                } elseif ($spot || !$this->agree($id)) {
-                    $waiting++;
+                } elseif ($known === true) {
+                    $this->db->run("UPDATE {contributions} SET status = 'agreed', reviewed_at = ? WHERE id = ?", [$this->stamp(), $id]);
+                } elseif (!$spot) {
+                    $this->weigh($this->db->row('SELECT * FROM {contributions} WHERE id = ?', [$id]));
                 }
+                $waiting = $this->waiting((int) $card['id']);
                 $results[] = ['index' => $i, 'id' => $id, 'status' => $this->db->row('SELECT status FROM {contributions} WHERE id = ?', [$id])['status']];
             } catch (Problem $problem) {
                 $results[] = ['index' => $i, 'error' => $problem->getMessage()];
@@ -908,9 +959,15 @@ final class Room
         return new Reply($saved > 0 ? 201 : 200, ['saved' => $saved, 'results' => $results]);
     }
 
-    private function validate(array $in): array
+    private function validate(array $in, array $card): array
     {
         $bad = static fn (string $why): Problem => new Problem(422, 'Invalid contribution', $why);
+        $checked = null;
+        if (isset($in['check_of'])) {
+            [$checked, $after, $changed] = $this->check($card, $in);
+            $in = ['item' => $checked['item_id'], 'file' => $checked['file_id'], 'kind' => 'transcription', 'lang' => $checked['lang'], 'region' => $checked['region'], 'page' => (int) $checked['page'], 'text' => $after]
+                + array_intersect_key($in, ['method' => 1, 'tool' => 1, 'license' => 1, 'unclear' => 1]);
+        }
 
         if (isset($in['item'])) {
             $item = $this->catalog->item(Text::line(is_int($in['item']) ? (string) $in['item'] : $in['item'], 120, 'item'));
@@ -996,7 +1053,10 @@ final class Room
             throw $bad($kind === 'index' ? 'An `index` contribution needs `fields`, such as {"surname": "...", "year": "..."}.' : '`text` is empty.');
         }
 
-        if ($kind === 'transcription' && !str_starts_with($places, '{"of"')) {
+        if ($checked !== null) {
+            // Every line keeps its number, so what is known about the places of the lines stays right.
+            $places = (string) $checked['layout'];
+        } elseif ($kind === 'transcription' && !str_starts_with($places, '{"of"')) {
             if ($fileId !== '' && Text::same($text, (string) $files[$fileId]['text'])) {
                 throw $bad('This is the text the archive already has.');
             }
@@ -1023,6 +1083,8 @@ final class Room
             'source_url' => $source,
             'license' => $license,
             'layout' => $places,
+            'review_of' => (int) ($checked['id'] ?? 0),
+            'changed' => $changed ?? 0,
             'body_hash' => hash('sha256', implode("\0", [$item['id'], $fileId, $page, $region, $kind, $lang, $text, $fieldsJson, ...($places !== '' ? [$places] : [])])),
         ];
     }
@@ -1079,6 +1141,7 @@ final class Room
         if ($done !== 1) {
             throw new Problem(409, 'Cannot withdraw', 'Only a contribution from this card that is still waiting can be withdrawn. For an accepted one, write to the archive.');
         }
+        $this->stir((string) $this->db->row('SELECT item_id FROM {contributions} WHERE id = ?', [$id])['item_id']);
         return new Reply(200, ['id' => $id, 'status' => 'withdrawn']);
     }
 
@@ -1111,10 +1174,11 @@ final class Room
             'checked' => $c['status'] !== 'accepted' ? null : match ($c['basis']) {
                 'staff' => 'by staff',
                 'agreement' => "{$c['agreed']} separate readings agree",
+                'helper' => 'by the archive’s own agent',
                 default => 'not checked, sent by a card the archive trusts',
             },
             'created' => $c['created_at'],
-        ] + ($lines === null ? [] : ['lines' => $lines]) + (isset($places['of']) ? ['layout' => $places['of'], 'complete' => isset($places['all'])] : []) + array_intersect_key($places, ['size' => 1]);
+        ] + ((int) $c['review_of'] > 0 ? ['check_of' => (int) $c['review_of']] : []) + ($lines === null ? [] : ['lines' => $lines]) + (isset($places['of']) ? ['layout' => $places['of'], 'complete' => isset($places['all'])] : []) + array_intersect_key($places, ['size' => 1]);
     }
 
     // ---------------------------------------------------------- the archive
@@ -1125,139 +1189,12 @@ final class Room
         return $this->db->rows("SELECT * FROM {contributions} WHERE item_id = ? AND status = 'accepted' ORDER BY file_id, page, id", [$itemId]);
     }
 
-    /**
-     * Publishes a waiting contribution and pays its card.
-     *
-     * @param string $basis why it is published: staff, trusted (card) or agreement
-     */
-    public function accept(int $id, string $by, string $basis = 'staff', int $agreed = 0): bool
-    {
-        return $this->settle($id, 'accepted', $by, $basis, $agreed);
-    }
-
-    /** Marks a waiting contribution as good work and pays its card, once. */
-    private function settle(int $id, string $status, string $by, string $basis, int $agreed): bool
-    {
-        $done = $this->db->run(
-            "UPDATE {contributions} SET status = ?, basis = ?, agreed = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ? AND status = 'waiting'",
-            [$status, $basis, $agreed, $this->stamp(), $by, $id],
-        );
-        if ($done !== 1) {
-            return false;
-        }
-        $c = $this->db->row('SELECT * FROM {contributions} WHERE id = ?', [$id]);
-        $credits = $this->settings->creditsPerNote;
-        $places = self::places($c);
-        if (in_array($c['kind'], Settings::FULL_PAGE_KINDS, true) && (!isset($places['of']) || isset($places['all']))) {
-            // The same page pays in full once, so that splitting it into lines gains nothing. A few corrected lines pay as a note.
-            $earlier = $this->db->count(
-                "SELECT COUNT(*) FROM {contributions} WHERE card_id = ? AND item_id = ? AND file_id = ? AND page = ? AND kind = ? AND status IN ('accepted', 'agreed', 'removed')
-                 AND (layout IS NULL OR layout NOT LIKE ? OR layout LIKE ?) AND id <> ?",
-                [(int) $c['card_id'], $c['item_id'], $c['file_id'], (int) $c['page'], $c['kind'], '{"of"%', '%"all"%', $id],
-            );
-            $credits = $earlier === 0 ? $this->settings->creditsPerPage : $credits;
-        }
-        $this->db->run('UPDATE {cards} SET credits = credits + ?, accepted = accepted + 1 WHERE id = ?', [$credits, (int) $c['card_id']]);
-        return true;
-    }
-
-    /**
-     * Publishes a reading that separate cards agree on. The reading of the card with the most
-     * accepted work is shown; the others are kept as 'agreed' and paid the same.
-     */
-    private function agree(int $id): bool
-    {
-        $s = $this->settings;
-        $new = $this->db->row('SELECT * FROM {contributions} WHERE id = ?', [$id]);
-        if ($s->agreeingCards === 0 || $new['kind'] !== 'transcription' || array_sum(Text::words($new['body'])) < 5) {
-            return false;
-        }
-        $same = $this->db->rows(
-            "SELECT c.id, c.body, c.layout, c.spot_check, k.id AS card_id, k.origin, k.person, k.trusted, k.accepted FROM {contributions} c JOIN {cards} k ON k.id = c.card_id
-             WHERE c.item_id = ? AND c.file_id = ? AND c.page = ? AND c.region = ? AND c.kind = 'transcription' AND c.status = 'waiting' AND k.status = 'active'
-             ORDER BY k.trusted DESC, k.accepted DESC, c.id LIMIT 50",
-            [$new['item_id'], $new['file_id'], (int) $new['page'], $new['region']],
-        );
-        $agreeing = [];
-        $people = [];
-        $proven = false;
-        foreach ($same as $c) {
-            if (self::sameLines($new) !== self::sameLines($c)) {
-                continue;
-            }
-            // One network counts once, however many cards it holds, and so does one person.
-            if (isset($agreeing[$c['origin']]) || isset($people[$c['person']]) || Text::overlap($new['body'], $c['body']) < $s->agreementPercent) {
-                continue;
-            }
-            if ((int) $c['spot_check'] === 1) {
-                return false;
-            }
-            $agreeing[$c['origin']] = (int) $c['id'];
-            if ($c['person'] !== '') {
-                $people[$c['person']] = true;
-            }
-            $proven = $proven || (int) $c['trusted'] === 1 || (int) $c['accepted'] > 0;
-        }
-        if (count($agreeing) < $s->agreeingCards || !$proven) {
-            return false;
-        }
-        if (random_int(1, $s->spotCheck) === 1) {
-            $this->db->run('UPDATE {contributions} SET spot_check = 1 WHERE id = ?', [$id]);
-            return false;
-        }
-        $shown = array_shift($agreeing);
-        $this->accept($shown, '', 'agreement', count($agreeing) + 1);
-        foreach ($agreeing as $other) {
-            $this->settle($other, 'agreed', '', 'agreement', count($agreeing) + 1);
-        }
-        return $shown === $id || in_array($id, $agreeing, true);
-    }
-
-    /** Which lines a correction changes. Only corrections of the same lines can agree, or be compared. */
-    private static function sameLines(array $c): string
-    {
-        $places = self::places($c);
-        return isset($places['of']) ? $places['of'] . ':' . implode(',', $places['lines']) : '';
-    }
-
-    public function reject(int $id, string $reason, string $by): bool
-    {
-        $done = $this->db->run(
-            "UPDATE {contributions} SET status = 'rejected', reason = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ? AND status = 'waiting'",
-            [Text::line($reason, 1000, 'reason'), $this->stamp(), $by, $id],
-        );
-        if ($done === 1) {
-            $this->db->run('UPDATE {cards} SET rejected = rejected + 1 WHERE id = (SELECT card_id FROM {contributions} WHERE id = ?)', [$id]);
-        }
-        return $done === 1;
-    }
-
-    /** Takes down something that was accepted before. */
-    public function remove(int $id, string $by): bool
-    {
-        return $this->db->run("UPDATE {contributions} SET status = 'removed', reviewed_at = ?, reviewed_by = ? WHERE id = ? AND status = 'accepted'", [$this->stamp(), $by, $id]) === 1;
-    }
-
-    /** Accepts everything a card has waiting, after its work was sampled. */
-    public function acceptAll(int $cardId, string $by): int
-    {
-        $n = 0;
-        foreach ($this->db->rows("SELECT id FROM {contributions} WHERE card_id = ? AND status = 'waiting'", [$cardId]) as $row) {
-            $n += $this->accept((int) $row['id'], $by) ? 1 : 0;
-        }
-        return $n;
-    }
-
-    public function trust(int $cardId, bool $trusted): void
-    {
-        $this->db->run('UPDATE {cards} SET trusted = ? WHERE id = ?', [$trusted ? 1 : 0, $cardId]);
-    }
-
     /** Blocks a card and rejects what it has waiting. */
     public function block(int $cardId, string $by): void
     {
         $this->db->run("UPDATE {cards} SET status = 'blocked', trusted = 0 WHERE id = ?", [$cardId]);
-        $this->db->run("UPDATE {contributions} SET status = 'rejected', reason = 'Card blocked', reviewed_at = ?, reviewed_by = ? WHERE card_id = ? AND status = 'waiting'", [$this->stamp(), $by, $cardId]);
+        $this->stir(...array_column($this->db->rows("SELECT DISTINCT item_id FROM {contributions} WHERE card_id = ? AND status = 'waiting'", [$cardId]), 'item_id'));
+        $this->db->run("UPDATE {contributions} SET status = 'rejected', basis = 'mass', reason = 'Card blocked', reviewed_at = ?, reviewed_by = ? WHERE card_id = ? AND status = 'waiting'", [$this->stamp(), $by, $cardId]);
     }
 
     /** Turns a card on, from the link in the email. */
@@ -1285,40 +1222,74 @@ final class Room
     public function cards(int $limit = 200): array
     {
         $cards = $this->db->rows('SELECT id, name, operator, contact, signed_by, signed_in, status, trusted, credits, accepted, rejected, created_at FROM {cards} ORDER BY id DESC LIMIT ' . $limit);
-        return array_map(fn (array $card): array => $card + ['waiting' => $this->waiting((int) $card['id'])], $cards);
+        return array_map(fn (array $card): array => $card + ['waiting' => $this->waiting((int) $card['id'])] + $this->record((int) $card['id']) + [
+            'unchecked' => $this->db->count("SELECT COUNT(*) FROM {contributions} WHERE card_id = ? AND status = 'accepted' AND basis <> 'staff'", [(int) $card['id']]),
+        ], $cards);
     }
 
     /**
-     * The next contributions to check, each with its item, file, card and the texts to compare with.
+     * Contributions to look at, each with its item, file, card and the texts to compare with.
      *
+     * @param string $pile decide, agents, fits, any (each page once), all (each text), or published (nobody in the archive looked at them, the last ones first)
+     * @param int $from goes on after this contribution
      * @return list<array>
      */
-    public function queue(int $limit, ?int $cardId = null): array
+    public function queue(int $limit, ?int $cardId = null, string $pile = 'all', int $from = 0): array
     {
-        $rows = $this->db->rows(
-            "SELECT * FROM {contributions} WHERE status = 'waiting'" . ($cardId !== null ? ' AND card_id = ?' : '') . ' ORDER BY id LIMIT ' . $limit,
-            $cardId !== null ? [$cardId] : [],
-        );
-        return array_map(function (array $c): array {
-            $item = $this->catalog->item($c['item_id']);
-            $file = $item !== null ? (array_column($item['files'], null, 'id')[$c['file_id']] ?? null) : null;
-            $compare = [];
-            $lines = $this->change($c);
-            if ($c['kind'] === 'transcription' && $lines === null) {
-                if ($file !== null && $file['text'] !== '') {
-                    $compare[] = ['from' => 'archive', 'card' => null, 'text' => $file['text'], 'overlap' => Text::overlap($c['body'], $file['text'])];
-                }
-                $others = $this->db->rows(
-                    "SELECT card_id, body FROM {contributions} WHERE item_id = ? AND file_id = ? AND page = ? AND region = ? AND kind = 'transcription' AND card_id <> ? AND status IN ('waiting', 'accepted') AND (layout IS NULL OR layout NOT LIKE ?) ORDER BY id LIMIT 3",
-                    [$c['item_id'], $c['file_id'], (int) $c['page'], $c['region'], (int) $c['card_id'], '{"of"%'],
-                );
-                foreach ($others as $o) {
-                    $compare[] = ['from' => 'card', 'card' => (int) $o['card_id'], 'text' => $o['body'], 'overlap' => Text::overlap($c['body'], $o['body'])];
+        $last = $pile === 'published';
+        $where = match ($pile) {
+            'decide', 'agents', 'fits', 'any' => self::pile($pile),
+            'published' => "c.status = 'accepted' AND c.basis <> 'staff'",
+            default => "c.status = 'waiting'",
+        };
+        $args = [];
+        if ($cardId !== null) {
+            $where .= ' AND c.card_id = ?';
+            $args[] = $cardId;
+        }
+        if ($from > 0) {
+            $where .= $last ? ' AND c.id < ?' : ' AND c.id > ?';
+            $args[] = $from;
+        }
+        $rows = $this->db->rows("SELECT c.* FROM {contributions} c WHERE $where ORDER BY c.id " . ($last ? 'DESC' : 'ASC') . ' LIMIT ' . $limit, $args);
+        return array_map(fn (array $c): array => $this->entry($c, $cardId !== null) + ['at' => (int) $c['id']], $rows);
+    }
+
+    /**
+     * One contribution with everything that is needed to decide about its page.
+     *
+     * @param bool $itself keeps this text on top, and not the one that stands after the checks
+     */
+    private function entry(array $c, bool $itself = false): array
+    {
+        $item = $this->catalog->item($c['item_id']);
+        $file = $item !== null ? (array_column($item['files'], null, 'id')[$c['file_id']] ?? null) : null;
+        $compare = $disputes = [];
+        $why = 'kind';
+        $readers = 1;
+        if ($c['kind'] === 'transcription') {
+            $waits = $c['status'] === 'waiting';
+            $readings = $this->readings($c, $waits ? "'waiting', 'accepted'" : "'waiting', 'agreed'");
+            $open = array_values(array_filter($readings, static fn (array $o): bool => $o['status'] === 'waiting'));
+            if ($waits && $open !== []) {
+                $page = self::judge($open, $this->rules());
+                ['why' => $why, 'readers' => $readers] = $page;
+                $why = $why !== 'sample' && $this->known($page['final']) === false ? 'public' : $why;
+                $c = $itself ? $c : array_intersect_key($page['final'], $c);
+                $c['spot_check'] = max(array_map(static fn (array $o): int => (int) $o['spot_check'], $open));
+            }
+            $disputes = self::disputes($c, $readings);
+            if (self::sameLines($c) === '' && $file !== null && $file['text'] !== '') {
+                $compare[] = ['from' => 'archive', 'id' => null, 'card' => null, 'tool' => '', 'status' => '', 'text' => $file['text'], 'overlap' => Text::overlap($c['body'], $file['text']), 'review_of' => 0, 'changed' => 0];
+            }
+            foreach ($readings as $o) {
+                if ((int) $o['id'] !== (int) $c['id']) {
+                    $compare[] = ['from' => 'card', 'id' => (int) $o['id'], 'card' => (int) $o['card_id'], 'tool' => $o['tool'], 'status' => $o['status'], 'text' => $o['body'], 'overlap' => Text::overlap($c['body'], $o['body']), 'review_of' => (int) $o['review_of'], 'changed' => (int) $o['changed']];
                 }
             }
-            $card = $this->db->row('SELECT id, name, operator, contact, signed_by, signed_in, trusted, accepted, rejected FROM {cards} WHERE id = ?', [(int) $c['card_id']]);
-            return ['contribution' => $c, 'item' => $item, 'file' => $file, 'card' => $card, 'compare' => $compare, 'lines' => $lines];
-        }, $rows);
+        }
+        $card = $this->db->row('SELECT id, name, operator, contact, signed_by, signed_in, trusted, accepted, rejected FROM {cards} WHERE id = ?', [(int) $c['card_id']]);
+        return ['contribution' => $c, 'item' => $item, 'file' => $file, 'card' => $card, 'compare' => $compare, 'disputes' => $disputes, 'why' => $why, 'readers' => $readers, 'lines' => $this->change($c), 'advice' => $this->adviceOn((int) $c['id'])];
     }
 
     /**

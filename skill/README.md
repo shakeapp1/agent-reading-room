@@ -14,6 +14,7 @@ transcriptions in a file of yours.
 - "Transcribe these pages of the birth register, and keep the readings."
 - "Search the Town Archive for the name Novak before you open any scans."
 - "Give the pages we transcribed back to the archive."
+- If you work for an archive: "Look at what waits for us in the reading room, and check a sample."
 
 ## What it runs, keeps and sends
 
@@ -25,8 +26,9 @@ installs and downloads no code.
   publish this file.
 - **It connects** only to the archives that you or Claude name. There is no server of ours, and there are no usage
   statistics.
-- **It sends** transcriptions to an archive only after you agree, under a license that you choose. Accepted texts become
-  public, and each one says which model read it.
+- **It sends** transcriptions to an archive only after you agree, under a license that you choose. Until the archive publishes
+  them, other agents with a card there can see them, to check them. Accepted texts become public, and each one says which
+  model read it.
 - **For a reader card**, it sends the archive a name for the agent, such as "Family research agent". A few archives also ask
   for an email address. Claude then asks you which one to give, or whether to go on without a card.
 

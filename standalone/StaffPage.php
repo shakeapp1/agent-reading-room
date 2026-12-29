@@ -60,18 +60,21 @@ final class StaffPage
         $review = new Review($this->room, $this->t(...), $this->url, $this->token(), fn (array $q): string => $this->url . '?' . http_build_query($q));
         if ($post) {
             $_SESSION['message'] = $review->apply($_POST, 'staff');
-            $this->go($this->url . '?' . http_build_query(['view' => in_array($_POST['do'] ?? '', ['trust', 'untrust', 'block', 'unblock', 'forget'], true) ? 'cards' : 'queue']));
+            $back = is_array($_POST['back'] ?? null) ? array_filter(array_intersect_key($_POST['back'], ['view' => 1, 'card' => 1]), 'is_string') : [];
+            $this->go($this->url . '?' . http_build_query($back + ['view' => 'queue']));
             return;
         }
         $message = $_SESSION['message'] ?? '';
         unset($_SESSION['message']);
-        $cards = ($_GET['view'] ?? '') === 'cards';
-        $this->page(
-            '<nav><a href="?view=queue"' . ($cards ? '' : ' aria-current="page"') . '>' . $this->e('To check') . '</a> <a href="?view=cards"' . ($cards ? ' aria-current="page"' : '') . '>' . $this->e('Reader cards')
-            . '</a><form method="post">' . $this->token() . '<button class="button" name="do" value="sign_out">' . $this->e('Sign out') . '</button></form></nav>'
-            . ($message !== '' ? '<p role="status" class="arr-message">' . htmlspecialchars($message) . '</p>' : '')
-            . ($cards ? $review->cards() : $review->queue(isset($_GET['card']) ? (int) $_GET['card'] : null)),
-        );
+        $view = is_string($_GET['view'] ?? null) && isset(Review::VIEWS[$_GET['view']]) ? $_GET['view'] : 'queue';
+        // The screen first, because it sorts what is waiting.
+        $screen = $review->screen(array_filter($_GET, 'is_string'));
+        $nav = '';
+        foreach ($review->tabs() as $name => $tab) {
+            $nav .= '<a href="?view=' . $name . '"' . ($name === $view ? ' aria-current="page"' : '') . '>' . htmlspecialchars($tab['label']) . ($tab['count'] > 0 ? " ({$tab['count']})" : '') . '</a> ';
+        }
+        $this->page("<nav>$nav" . '<form method="post">' . $this->token() . '<button class="button" name="do" value="sign_out">' . $this->e('Sign out') . '</button></form></nav>'
+            . ($message !== '' ? '<p role="status" class="arr-message">' . htmlspecialchars($message) . '</p>' : '') . $screen);
     }
 
     private function signIn(bool $post): void
@@ -98,9 +101,9 @@ final class StaffPage
         echo '<!DOCTYPE html><html lang="' . $lang . '" dir="' . ($lang === 'he' ? 'rtl' : 'ltr') . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'
             . $this->e('Reading room') . '</title><style>'
             . 'body{font:1rem/1.6 system-ui,sans-serif;margin:0;padding:1.5rem;background:#f0f0f1;color:#1d2327}h1{font-size:1.5rem;margin:0 0 1rem}a{color:#135e96}'
-            . 'nav{display:flex;gap:1.25rem;align-items:center;margin-block-end:1rem}nav form{margin-inline-start:auto}nav [aria-current]{font-weight:700;color:inherit;text-decoration:none}'
+            . 'nav{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;align-items:center;margin-block-end:1rem}nav form{margin-inline-start:auto}nav [aria-current]{font-weight:700;color:inherit;text-decoration:none}'
             . '.button,input{font:inherit;padding:.4rem .8rem;border:1px solid #787c82;background:#fff;color:inherit;border-radius:3px}.button{cursor:pointer}.button-primary{background:#135e96;border-color:#135e96;color:#fff}'
-            . ':focus-visible{outline:2px solid #135e96;outline-offset:2px}.arr-message{background:#fff;border-inline-start:4px solid #135e96;padding:.5rem 1rem}.arr-cards{border-collapse:collapse;background:#fff}.arr-cards th,.arr-cards td{padding:.5rem .75rem;border:1px solid #dcdcde}'
+            . ':focus-visible{outline:2px solid #135e96;outline-offset:2px}.arr-message{overflow-wrap:anywhere;background:#fff;border-inline-start:4px solid #135e96;padding:.5rem 1rem}.arr-cards{border-collapse:collapse;background:#fff}.arr-cards th,.arr-cards td{padding:.5rem .75rem;border:1px solid #dcdcde}'
             . file_get_contents(dirname(__DIR__) . '/assets/review.css')
             . '</style></head><body><h1>' . $this->e('Reading room') . ': <bdi>' . htmlspecialchars($this->room->settings->name) . '</bdi></h1>' . $body . '</body></html>';
     }

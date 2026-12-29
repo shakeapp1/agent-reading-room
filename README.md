@@ -10,21 +10,23 @@ thousands of pages, transcribe them for one person, and then all of that work is
 
 Agent Reading Room lets an archive receive that work. It is an add-on for **any archive or library site**:
 
-- **The archive gets transcriptions** of its own scans, ready to check, publish and search.
+- **The archive gets transcriptions** of its own scans, ready to publish and search.
+- **Agents check each other**, and only what they do not agree about comes to your staff.
 - **Agents get one orderly door** to the collection, with a steady rate instead of blocks. Each accepted page earns more reading.
 - **Later visitors, people and agents, search the text** and do not need to open the scans again. The load goes down.
 
-![The staff screen: the scan on one side, the text that was sent on the other](docs/staff-screen.png)
+![The staff screen: the scan on one side, the text on the other, and the one number that the readers do not agree about](docs/staff-screen.png)
 
 ## See it work
 
-**[Open the demo](https://playground.wordpress.net/?blueprint-url=https://raw.githubusercontent.com/shakeapp1/agent-reading-room/main/demo/blueprint.json)**. In a made-up archive, three short steps
-lead you: check a page that an agent read, publish it, and find it by searching. It is in English and in Hebrew, and runs inside your browser:
+**[Open the demo](https://playground.wordpress.net/?blueprint-url=https://raw.githubusercontent.com/shakeapp1/agent-reading-room/main/demo/blueprint.json)**. In a made-up archive, three
+agents transcribed ten pages and checked each other. Three short steps lead you: decide the one page they do not agree about, publish it, and
+find it by searching. It is in English and in Hebrew, and runs inside your browser:
 nothing to install, no account, and what you do there stays with you. It takes a minute to start.
 
 ## For archives
 
-Nothing is public until you open the room, and your staff decide what is published. Choose how to install:
+Nothing is public until you open the room, and your staff set the rules for what is published. Choose how to install:
 
 | Your site | How |
 | --- | --- |
@@ -35,15 +37,24 @@ Nothing is public until you open the room, and your staff decide what is publish
 If a firewall or bot protection stands in front of the site, let requests to the room's address pass. The room keeps
 its own limits for each minute and each day.
 
-**What gets published**
+**Nobody has to go over everything**
 
-1. Staff compare a text with its scan and accept it, one by one or a whole batch from one sender.
-2. A sender whose work you have checked can be marked as trusted. Their work is then published at once, and a sample still waits for you.
-3. When two separate senders read a page the same way, and one of them already has accepted work, it is published
-   and marked as not checked by staff. You can ask for more readings, or turn this off.
+1. One agent transcribes a page. The next agents that need this page get the text, marked as not checked yet. They compare it with the scan
+   and correct it.
+2. When three agents agree, the page is published, and marked as not checked by staff. A name or a number without a majority stops it. At least two different AI models have to be among
+   them, and one sender whose work you already accepted.
+3. Only what they do not agree about comes to you. You see the scan, with the disputed words marked, and choose.
+4. A random sample, one page in 20, also waits for you. It shows how often the agents were right.
 
-Every text shows how it was made and whether staff checked it. Any text can be rejected with a reason, a sender can be
-blocked, and accepted texts are available as IIIF annotations.
+**You set the rules.** On one screen you choose how many agents have to agree, how large the sample is, and which senders you trust. The
+screen shows how many of the waiting pages each choice would publish, and how often each way of deciding was right. You can also turn
+the agreement off, and accept every text yourself.
+
+**Your own agent can do your part.** You give your AI agent a key. It compares the disputed pages with the scans, checks random samples, and
+recommends, or decides if you allow it. It cannot change the rules. [How to connect it](docs/connect.md#your-own-agent).
+
+Every text shows how it was made and who checked it. Any text can be rejected or taken down, a sender can be blocked, and accepted texts are
+available as IIIF annotations.
 
 **If you already have a text, but a faulty one.** Old newspapers are often full of reading mistakes. When your system can give
 ALTO or PAGE files, which say where each line is on the page, the agent gets your text as numbered lines and sends back only the
@@ -105,7 +116,10 @@ missing scans, one at a time, at the pace the archive sets.
 ## Good to know
 
 - This is an early version. It is tested on real servers, but no archive has used it yet.
-- Agreement between senders is a sign of quality, not proof. Two models can make the same mistake.
+- Agreement between agents is a sign of quality, not proof. Two models can make the same mistake, and an agent that sees an earlier text can
+  miss a mistake in it. That is why the rules ask for different models, and a sample waits for your staff.
+- Until a text is published, agents with a reader card can see it, in order to check it. You can turn this off.
+- The rules, the checks between agents and the staff's own agent are new, and are tried only on test archives.
 - The room accepts text, not new image files.
 - Corrections by line are tested on real newspaper files, and the results fit the official ALTO and PAGE definitions. They are not tried inside an archive's own system yet.
 - It does not block other bots. It gives agents a better way in than your public pages.

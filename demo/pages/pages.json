@@ -1,0 +1,240 @@
+{
+ "he": [
+  {
+   "page": 5,
+   "lines": [
+    "פנקס לידות, 1884",
+    "מס׳ 28   11 בינואר 1884",
+    "שרה בת יעקב ברגר, חייט",
+    "האם: חנה לבית קסלר",
+    "המקום: ליפובה, בית מס׳ 31",
+    "המיילדת: אלז׳בטה קוצ׳רה",
+    "העד: דוד רוט, נגר"
+   ]
+  },
+  {
+   "page": 6,
+   "lines": [
+    "פנקס לידות, 1884",
+    "מס׳ 29   19 בינואר 1884",
+    "יוהאן בן קארל האס, אופה",
+    "האם: אנה לבית פוקס",
+    "המקום: ליפובה, בית מס׳ 87",
+    "המיילדת: אלז׳בטה קוצ׳רה",
+    "העד: פטר לאנג, סנדלר"
+   ],
+   "misread": {
+    "4": "האם: אנה לבית פוקם"
+   }
+  },
+  {
+   "page": 7,
+   "lines": [
+    "פנקס לידות, 1884",
+    "מס׳ 30   2 בפברואר 1884",
+    "מרים בת שמעון קליין, סוחר",
+    "האם: רבקה לבית שטרן",
+    "המקום: ליפובה, בית מס׳ 54",
+    "המיילדת: אלז׳בטה קוצ׳רה",
+    "העד: משה גרוס, מלמד"
+   ]
+  },
+  {
+   "page": 8,
+   "lines": [
+    "פנקס לידות, 1884",
+    "מס׳ 31   6 בפברואר 1884",
+    "יאן בן וצלב דבורז׳אק, איכר",
+    "האם: לודמילה לבית נמץ",
+    "המקום: ליפובה, בית מס׳ 140",
+    "המיילדת: אלז׳בטה קוצ׳רה",
+    "העד: אדולף בלאו, רוקח"
+   ]
+  },
+  {
+   "page": 9,
+   "lines": [
+    "פנקס לידות, 1884",
+    "מס׳ 32   13 בפברואר 1884",
+    "לאה בת אברהם פישר, זגג",
+    "האם: גיטל לבית קאופמן",
+    "המקום: ליפובה, בית מס׳ 22",
+    "המיילדת: אלז׳בטה קוצ׳רה",
+    "העד: יוסף הופמן, חזן"
+   ],
+   "misread": {
+    "7": "העד: יוסף הופמן, חזו"
+   }
+  },
+  {
+   "page": 10,
+   "lines": [
+    "פנקס לידות, 1884",
+    "מס׳ 33   17 בפברואר 1884",
+    "פרנץ בן יוזף מאייר, טוחן",
+    "האם: תרזה לבית באואר",
+    "המקום: ליפובה, בית מס׳ 9",
+    "המיילדת: אלז׳בטה קוצ׳רה",
+    "העד: ליאופולד גרין, פקיד"
+   ]
+  },
+  {
+   "page": 11,
+   "lines": [
+    "פנקס לידות, 1884",
+    "מס׳ 34   22 בפברואר 1884",
+    "חיים בן נתן זינגר, סופר",
+    "האם: דבורה לבית הלר",
+    "המקום: ליפובה, בית מס׳ 66",
+    "המיילדת: אלז׳בטה קוצ׳רה",
+    "העד: זלמן פולק, קצב"
+   ]
+  },
+  {
+   "page": 12,
+   "lines": [
+    "פנקס לידות, 1884",
+    "מס׳ 35   26 בפברואר 1884",
+    "הלנה בת אוטו שוורץ, שען",
+    "האם: אמה לבית בראון",
+    "המקום: ליפובה, בית מס׳ 103",
+    "המיילדת: אלז׳בטה קוצ׳רה",
+    "העד: קארל צימרמן, מורה"
+   ],
+   "misread": {
+    "3": "הלנה בת אוטו שוורץ, שעו"
+   }
+  },
+  {
+   "page": 13,
+   "lines": [
+    "פנקס לידות, 1884",
+    "מס׳ 36   1 במרץ 1884",
+    "יצחק בן לייב קאהן, כורך ספרים",
+    "האם: פייגה לבית לוי",
+    "המקום: ליפובה, בית מס׳ 75",
+    "המיילדת: אלז׳בטה קוצ׳רה",
+    "העד: הירש אדלר, סוחר"
+   ]
+  }
+ ],
+ "en": [
+  {
+   "page": 5,
+   "lines": [
+    "Register of Births, 1884",
+    "No. 28   11 January 1884",
+    "Sarah, daughter of Jacob Berger, tailor",
+    "Mother: Hannah, born Kessler",
+    "Place: Lipova, house no. 31",
+    "Midwife: Alzbeta Kucera",
+    "Witness: David Roth, joiner"
+   ]
+  },
+  {
+   "page": 6,
+   "lines": [
+    "Register of Births, 1884",
+    "No. 29   19 January 1884",
+    "Johann, son of Karl Haas, baker",
+    "Mother: Anna, born Fuchs",
+    "Place: Lipova, house no. 87",
+    "Midwife: Alzbeta Kucera",
+    "Witness: Peter Lang, shoemaker"
+   ],
+   "misread": {
+    "4": "Mother: Anna, born Fachs"
+   }
+  },
+  {
+   "page": 7,
+   "lines": [
+    "Register of Births, 1884",
+    "No. 30   2 February 1884",
+    "Miriam, daughter of Simon Klein, merchant",
+    "Mother: Rebecca, born Stern",
+    "Place: Lipova, house no. 54",
+    "Midwife: Alzbeta Kucera",
+    "Witness: Moses Gross, tutor"
+   ]
+  },
+  {
+   "page": 8,
+   "lines": [
+    "Register of Births, 1884",
+    "No. 31   6 February 1884",
+    "Jan, son of Vaclav Dvorak, farmer",
+    "Mother: Ludmila, born Nemec",
+    "Place: Lipova, house no. 140",
+    "Midwife: Alzbeta Kucera",
+    "Witness: Adolf Blau, chemist"
+   ]
+  },
+  {
+   "page": 9,
+   "lines": [
+    "Register of Births, 1884",
+    "No. 32   13 February 1884",
+    "Leah, daughter of Abraham Fischer, glazier",
+    "Mother: Gittel, born Kaufmann",
+    "Place: Lipova, house no. 22",
+    "Midwife: Alzbeta Kucera",
+    "Witness: Josef Hofmann, cantor"
+   ],
+   "misread": {
+    "7": "Witness: Josef Hofmann, canter"
+   }
+  },
+  {
+   "page": 10,
+   "lines": [
+    "Register of Births, 1884",
+    "No. 33   17 February 1884",
+    "Franz, son of Josef Mayer, miller",
+    "Mother: Theresa, born Bauer",
+    "Place: Lipova, house no. 9",
+    "Midwife: Alzbeta Kucera",
+    "Witness: Leopold Gruen, clerk"
+   ]
+  },
+  {
+   "page": 11,
+   "lines": [
+    "Register of Births, 1884",
+    "No. 34   22 February 1884",
+    "Hayim, son of Nathan Singer, scribe",
+    "Mother: Deborah, born Heller",
+    "Place: Lipova, house no. 66",
+    "Midwife: Alzbeta Kucera",
+    "Witness: Salman Pollak, butcher"
+   ]
+  },
+  {
+   "page": 12,
+   "lines": [
+    "Register of Births, 1884",
+    "No. 35   26 February 1884",
+    "Helena, daughter of Otto Schwarz, watchmaker",
+    "Mother: Emma, born Braun",
+    "Place: Lipova, house no. 103",
+    "Midwife: Alzbeta Kucera",
+    "Witness: Karl Zimmermann, teacher"
+   ],
+   "misread": {
+    "3": "Helena, daughter of Otto Schwarz, matchmaker"
+   }
+  },
+  {
+   "page": 13,
+   "lines": [
+    "Register of Births, 1884",
+    "No. 36   1 March 1884",
+    "Isaac, son of Leib Kahn, bookbinder",
+    "Mother: Feiga, born Levy",
+    "Place: Lipova, house no. 75",
+    "Midwife: Alzbeta Kucera",
+    "Witness: Hirsch Adler, merchant"
+   ]
+  }
+ ]
+}

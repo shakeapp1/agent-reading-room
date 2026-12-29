@@ -18,9 +18,33 @@
 .arr-lines p { margin: .25rem 0; display: grid; grid-template-columns: 6rem 1fr; gap: .5rem; font-size: 1.05rem; overflow-wrap: anywhere; }
 .arr-lines span { color: #50575e; font-size: .85rem; align-self: center; }
 .arr-lines del { background: #fcf0f1; color: #8a2424; }
-.arr-lines ins { background: #edfaef; color: #00450c; }
+.arr-lines ins, .arr-read details ins { background: #edfaef; color: #00450c; }
 .arr-entry footer form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
 .arr-entry footer label { margin-inline-start: auto; }
+.arr-read mark { background: #fcf0c3; color: inherit; }
+.arr-reading { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: start; margin-block-start: 1rem; padding-block-start: .75rem; border-block-start: 1px solid #dcdcde; }
+.arr-reading details { flex: 1 1 18rem; margin: 0; }
+.arr-reading summary { padding-block: .3rem; }
+.arr-differ { border-collapse: collapse; margin-block-end: 1rem; font-size: 1.05rem; }
+.arr-differ caption { text-align: start; font-weight: 600; padding-block-end: .25rem; }
+.arr-differ th, .arr-differ td { text-align: start; padding: .3rem .75rem; border: 1px solid #dcdcde; overflow-wrap: anywhere; }
+.arr-differ td:nth-child(2) { background: #fcf0c3; }
+.arr-differ td:nth-child(3) { background: #edfaef; }
+.arr-entry header .arr-why { color: #1d2327; }
+.arr-entry header .arr-advice { background: #f0f6fc; color: #1d2327; border-inline-start: 4px solid #135e96; padding: .4rem .75rem; margin-block-start: .5rem; }
+.arr-entry footer { display: flex; flex-wrap: wrap; gap: .75rem; }
+.arr-entry footer form:only-child { flex: 1; }
+.arr-box { background: #fff; color: #1d2327; border: 1px solid #c3c4c7; padding: .25rem 1.25rem 1.25rem; margin-block: 1.25rem; max-inline-size: 60rem; box-sizing: border-box; }
+.arr-box h2 { font-size: 1.15rem; }
+.arr-box caption { text-align: start; padding-block: .5rem; }
+.arr-rules p { margin-block: 0 1.1rem; }
+.arr-rules label { font-weight: 600; }
+.arr-rules input[type="number"] { inline-size: 6rem; }
+.arr-rules small { display: block; color: #50575e; font-size: .875rem; max-inline-size: 44rem; }
+.arr-helper { border-block-start: 1px solid #dcdcde; padding-block: .75rem; }
+.arr-helper form { display: inline-block; margin-inline-end: .4rem; }
+.arr-batch summary { cursor: pointer; }
+.arr-batch[open] summary { margin-block-end: .75rem; }
 .arr-batch { background: #fff; border: 1px solid #c3c4c7; padding: .5rem 1rem 1rem; max-inline-size: 90rem; box-sizing: border-box; }
 .arr-scroll { overflow-x: auto; }
 .arr-cards th, .arr-cards td { text-align: start; vertical-align: middle; }

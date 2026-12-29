@@ -1,6 +1,6 @@
 {
   "name": "agent-reading-room",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Keep every page that your agent transcribes from an archive, and give the work back to archives that want it, in return for easier access.",
   "mcpServers": {
     "reading-room": {

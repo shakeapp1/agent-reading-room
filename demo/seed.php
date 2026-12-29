@@ -5,5 +5,5 @@ require '/wordpress/wp-load.php';
 wp_mkdir_p(WPMU_PLUGIN_DIR);
 file_put_contents(WPMU_PLUGIN_DIR . '/reading-room-demo.php', '<?php require ' . var_export(__DIR__ . '/guide.php', true) . ';');
 require __DIR__ . '/guide.php';
-ReadingRoom\Demo\fill('he');
+ReadingRoom\Demo\copy_scans();
 ReadingRoom\Demo\fill('en');

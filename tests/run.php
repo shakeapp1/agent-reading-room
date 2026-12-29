@@ -11,6 +11,7 @@ final class ShelfCatalog implements Catalog, HasLayouts
 {
     public array $items = [];
     public array $layouts = [];
+    public array $scans = [];
 
     public function layout(string $fileId): ?string
     {
@@ -41,7 +42,7 @@ final class ShelfCatalog implements Catalog, HasLayouts
 
     public function locate(string $fileId): ?array
     {
-        return $fileId === '1-a' || isset($this->layouts[$fileId]) || in_array($fileId, ['5-a', '6-a'], true) ? ['path' => __FILE__, 'mime' => 'image/png'] : null;
+        return $fileId === '1-a' || isset($this->scans[$fileId]) || isset($this->layouts[$fileId]) || in_array($fileId, ['5-a', '6-a'], true) ? ['path' => __FILE__, 'mime' => 'image/png'] : null;
     }
 }
 
@@ -277,7 +278,7 @@ $d->send($b, ['lines' => ['2' => 'הועידה קיבלה את הכרוז']] + $
 $q = $d->room->queue(20)[0]['lines'];
 check('staff see the line before, after, and as others read it', [$q['all'], $q['lines'][2]['now'], $q['lines'][2]['new'], $q['lines'][2]['others'], $q['lines'][2]['place'][0]], [4, 'הועידה קיבלח אתכרוז', 'הועידה קיבלה את כרוז', [2 => 'הועידה קיבלה את הכרוז'], [290.0, 150.0, 480.0, 40.0]]);
 $review = new Review($d->room, static fn (string $s): string => $s, '', '', static fn (array $q): string => '');
-$html = $review->queue(null);
+$html = $review->screen(['view' => 'agents']);
 check('beside its place in the scan, with the changed words marked', [str_contains($html, 'viewBox="280 140 500 60"'), str_contains($html, '<del>קיבלח</del> <del>אתכרוז</del>'), str_contains($html, 'הועידה <ins>קיבלה</ins> <ins>את</ins> <ins>כרוז</ins>')], [true, true, true]);
 $d->room->accept(1, 'dana');
 check('a few lines pay as a note', $d->call('GET', 'cards/me', $a)->body['credits'], 5);
@@ -294,13 +295,14 @@ check('many pages: the corrected text comes once', [count($plan['texts']), explo
 $d->send($a, ['lines' => ['1' => 'דבר'], 'complete' => true] + $by);
 $d->room->accept(3, 'dana');
 check('a page that was compared whole pays in full, and needs nothing more', [$d->call('GET', 'cards/me', $a)->body['credits'], $d->call('GET', 'items/4')->body['files'][0]['needs']], [105, null]);
+$d->send($b, ['lines' => ['3' => 'ההנהלה הציר-']] + $by);
 $d->shelf->layouts['4-a'] = str_replace('נענתה', 'נענחה', $alto);
 $d->room = new Room($d->db, $d->shelf, $d->room->settings);
 $d->room->clock = gmmktime(12, 0, 0, 6, 1, 2026);
 check('corrections of an old file are not put into a new one', array_column($d->call('GET', 'files/4-a/lines')->body['lines'], 'text'), ['דבר,', 'הועידה קיבלח אתכרוז', 'ההנהלה הציו-', 'נית נענחה']);
 check('and staff are told', $d->room->queue(20)[0]['lines']['old']);
 
-$d = new Desk();
+$d = new Desk(['agreeingCards' => 2, 'differentModels' => 0]);
 $d->shelf->layouts = ['4-a' => $alto];
 [$a, $b, $c] = [$d->card(), $d->card('198.51.100.1'), $d->card('203.0.113.1')];
 $d->send($a, ['item' => '9']);
@@ -328,17 +330,32 @@ $file = $d->call('GET', 'items/6')->body['files'][0];
 check('and the item points to them', [$file['needs'], $file['lines']], [null, 'https://a.example/api/files/6-a/lines']);
 
 // --- Tables of an older version
-$pdo = new \PDO('sqlite::memory:');
-$old = new PdoDb($pdo);
-foreach ($old->schema() as $sql) {
-    str_contains($sql, '_file ON') || $old->run(str_replace("layout longtext,\n", "\n", $sql));
+foreach ([1 => ['layout', 'review_of', 'changed', 'place', 'stage', 'rules_at'], 2 => ['review_of', 'changed', 'place', 'stage', 'rules_at']] as $had => $without) {
+    $old = new PdoDb(new \PDO('sqlite::memory:'));
+    foreach ($old->schema() as $sql) {
+        if (preg_match('/_(place|stage) ON|TABLE \{(rules|helpers|advice)\}/', $sql) !== 1 && ($had > 1 || !str_contains($sql, '_file ON'))) {
+            $old->run(preg_replace('/^ *(' . implode('|', $without) . ') .*\n/m', '', $sql));
+        }
+    }
+    $old->update($had);
+    $new = new PdoDb(new \PDO('sqlite::memory:'));
+    $new->install();
+    $shape = static function (PdoDb $db): array {
+        $out = [];
+        foreach ($db->rows("SELECT name, type FROM sqlite_master WHERE name LIKE 'arr%' ORDER BY name") as $t) {
+            $columns = $t['type'] === 'table' ? array_column($db->rows("PRAGMA table_info({$t['name']})"), 'name') : [];
+            sort($columns);
+            $out[$t['name']] = $columns;
+        }
+        return $out;
+    };
+    check("tables of version $had are brought up to date", $shape($old), $shape($new));
 }
-$old->update();
-check('older tables are brought up to date', $old->rows('SELECT layout FROM {contributions}'), []);
 
 // --- Two separate cards agree
 $text = 'Born 3 March 1884 in Lipova Emil son of Anton Novak merchant and Maria';
-$d = new Desk();
+$two = ['agreeingCards' => 2, 'differentModels' => 0];
+$d = new Desk($two);
 [$a, $b, $c] = [$d->card(), $d->card('198.51.100.1'), $d->card('203.0.113.1')];
 $d->send($a, ['text' => $text]);
 check('two new cards cannot publish by agreeing', $d->send($b, ['text' => $text . '.'])[0]['status'], 'waiting');
@@ -349,7 +366,7 @@ $shown = $d->call('GET', 'items/1', $a)->body['contributions'];
 check('one text is shown', count($shown), 1);
 check('it says why', $shown[0]['checked'], '3 separate readings agree');
 check('every reader is paid', $d->call('GET', 'cards/me', $b)->body['credits'], 100);
-$d = new Desk();
+$d = new Desk($two);
 [$a, $twin] = [$d->card(), $d->card()];
 $d->send($a, ['item' => '9']);
 $d->room->accept(1, 'dana');
@@ -368,6 +385,266 @@ $off->send($a, ['item' => '9']);
 $off->room->accept(1, 'dana');
 $off->send($a, ['text' => $text]);
 check('agreement can be turned off', $off->send($b, ['text' => "$text."])[0]['status'], 'waiting');
+
+// --- Agents check each other: one reads, the next ones get its text and compare it with the scan
+$long = "Lipova, 3 March 1884\nEmil son of Anton Novak, merchant\nand Maria born Kral\nnumber 112";
+$scan = static function (Desk $d, string $card, string $file = '1-a'): int {
+    $d->shelf->scans[$file] = true;
+    return $d->call('GET', "files/$file", $card)->status;
+};
+$check = static fn (int $of, array $changes = [], string $tool = 'Other Model 2'): array => ['check_of' => $of, 'changes' => $changes, 'tool' => $tool];
+$d = new Desk(['creditsPerPage' => 100, 'creditsPerCheck' => 50]);
+[$a, $b, $c, $e] = [$d->card(), $d->card('198.51.100.1'), $d->card('203.0.113.1'), $d->card('203.0.113.99')];
+$d->send($a, ['item' => '9']);
+$d->room->accept(1, 'dana');
+$d->send($a, ['text' => $long]);
+$file = $d->call('GET', 'items/1')->body['files'][0];
+check('without a card, only that a check is wanted', [$file['needs'], isset($file['drafts'])], ['review', false]);
+check('the one who read it does not get it back', isset($d->call('GET', 'items/1', $a)->body['files'][0]['drafts']), false);
+$draft = $d->call('GET', 'items/1', $b)->body['files'][0]['drafts'][0];
+check('the next one gets the lines, and how far they were checked', [$draft['id'], $draft['lines'][4], $draft['quality']['read_by'], $draft['quality']['wanted'], $draft['quality']['checked_by_staff'], $draft['readers_differ']], [2, 'number 112', 1, 3, false, []]);
+check('pages that need a check can be listed', array_column($d->call('GET', 'items', $b, ['needs' => 'review'])->body['items'], 'id'), ['1']);
+$plan = $d->call('POST', 'plan', $b, body: ['items' => ['1', '2']])->body;
+check('and come with a plan for many pages', [$plan['drafts'][0]['id'], $plan['drafts'][0]['file'], $plan['open']], [2, '1-a', []]);
+check('a check without the scan does not count', isset($d->send($b, $check(2))[0]['error']));
+check('the scan opens', $scan($d, $b), 200);
+check('a check waits for one more', $d->send($b, $check(2))[0]['status'], 'waiting');
+check('nobody checks twice', isset($d->send($b, $check(2))[0]['error'], $d->send($a, $check(3))[0]['error']));
+$draft = $d->call('GET', 'items/1', $c)->body['files'][0]['drafts'][0];
+check('two have read it now', [$draft['quality']['read_by'], $draft['quality']['agree'], $draft['quality']['models']], [2, 2, ['Test Model 1', 'Other Model 2']]);
+$scan($d, $c);
+check('a line that is not there cannot be changed', isset($d->send($c, $check(3, ['9' => 'x']))[0]['error']));
+check('a third one agrees, and it is published', $d->send($c, $check($draft['id']))[0]['status'], 'accepted');
+check('one text, with the reason', array_map(static fn (array $x): array => [$x['text'], $x['checked']], $d->call('GET', 'items/1')->body['contributions']), [[$long, '3 separate readings agree']]);
+check('a reading pays in full, a check pays for a check', [$d->call('GET', 'cards/me', $a)->body['credits'], $d->call('GET', 'cards/me', $b)->body['credits'], $d->call('GET', 'cards/me', $c)->body['credits']], [200, 50, 50]);
+check('nobody had to look', [$d->room->piles()['decide'], $d->room->piles()['agents'], $d->room->piles()['published']], [0, 0, 1]);
+
+// A correction by the last one means that the new text was seen by one agent only.
+$more = "$long\n" . implode(' ', array_map(static fn (int $i): string => "word$i", range(1, 30)));
+$d->send($a, ['item' => '5', 'text' => $more]);
+foreach ([$b, $c, $e] as $card) {
+    $scan($d, $card, '5-a');
+}
+$first = $d->call('GET', 'items/5', $b)->body['files'][0]['drafts'][0]['id'];
+$d->send($b, $check($first));
+$second = $d->call('GET', 'items/5', $c)->body['files'][0]['drafts'][0]['id'];
+check('after a correction the page waits for one more', $d->send($c, $check($second, ['4' => 'number 172']))[0]['status'], 'waiting');
+$draft = $d->call('GET', 'items/5', $e)->body['files'][0]['drafts'][0];
+check('who comes next is told where to look', $draft['readers_differ'], [['line' => 4, 'here' => '172', 'others' => ['112']]]);
+check('two against two is not enough', [$d->send($e, $check($draft['id']))[0]['status'], $d->room->piles()['decide'], $d->room->piles()['agents']], ['waiting', 0, 1]);
+$last = $d->card('198.18.0.77');
+$scan($d, $last, '5-a');
+check('and when most agree, the corrected text is published', [$d->send($last, $check($d->call('GET', 'items/5', $last)->body['files'][0]['drafts'][0]['id']))[0]['status'], explode("\n", $d->call('GET', 'items/5')->body['contributions'][0]['text'])[3]], ['accepted', 'number 172']);
+
+// One changes a word, and the next one changes it back
+$d->send($a, ['item' => '11', 'text' => $more]);
+foreach ([[$b, '172'], [$c, '112']] as [$card, $number]) {
+    $scan($d, $card, '11-a');
+    $d->send($card, $check($d->call('GET', 'items/11', $card)->body['files'][0]['drafts'][0]['id'], ['4' => "number $number"]));
+}
+$q = $d->room->queue(9, null, 'decide');
+check('they do not settle it between them, so staff do', [count($q), $q[0]['why'], $q[0]['disputes']], [1, 'differ', [['line' => 4, 'here' => '112', 'others' => ['172']]]]);
+$d->room->accept((int) $q[0]['contribution']['id'], 'dana');
+
+// Nearly the same page, but a word that no majority read like that
+$read = static function (string ...$numbers) use ($more): array {
+    $n = new Desk();
+    foreach ($numbers as $i => $number) {
+        $card = $n->card("198.51.$i.1");
+        $n->room->accept((int) $n->send($card, ['item' => '9', 'text' => "Card $i"])[0]['id'], 'dana');
+        $n->db->run("UPDATE {contributions} SET status = 'removed' WHERE item_id = '9'");
+        $n->send($card, ['item' => '5', 'text' => str_replace('112', $number, $more), 'tool' => "Model $i"]);
+    }
+    $q = $n->room->queue(9, null, 'decide')[0] ?? null;
+    return $q !== null ? [$q['why'], $q['disputes'][0]['others']] : [explode("\n", $n->call('GET', 'items/5')->body['contributions'][0]['text'])[3]];
+};
+check('three different numbers go to staff, also when all else is the same', $read('112', '172', '117'), ['differ', ['172', '117']]);
+check('two of three are enough', [$read('112', '172', '112'), $read('172', '112', '112')], [['number 112'], ['number 112']]);
+check('signs are not a dispute', $read('112', '112.', '112,')[0] !== 'differ');
+$words = implode(' ', array_map(static fn (int $i): string => "w$i", range(1, 900)));
+check('differences are found at both ends of a long page', Text::differences("Novak\n$words\n112", "Nowak\n$words\n172 b"), [['line' => 1, 'here' => 'Novak', 'other' => 'Nowak'], ['line' => 3, 'here' => '112', 'other' => '172 b']]);
+
+// On a short page one word is a large part, so those who read it before do not count for the new text.
+$f = $d->card('198.51.100.77');
+$d->send($a, ['item' => '10', 'text' => $long]);
+foreach ([$b, $c, $e, $f] as $n => $card) {
+    $scan($d, $card, '10-a');
+    $draft = $d->call('GET', 'items/10', $card)->body['files'][0]['drafts'][0];
+    $steps[] = [$draft['quality']['agree'], $d->send($card, $check($draft['id'], $n === 1 ? ['4' => 'number 172'] : [], $n === 3 ? 'Third Model' : 'Other Model 2'))[0]['status']];
+}
+check('three have to agree about the corrected text', $steps, [[1, 'waiting'], [2, 'waiting'], [1, 'waiting'], [2, 'accepted']]);
+check('those whose text was corrected did a part of it, and are paid', [$d->call('GET', 'cards/me', $f)->body['credits'], $d->call('GET', 'contributions/' . ($draft['id'] - 3), $a)->body['status']], [50, 'agreed']);
+
+// Somebody finds a mistake in a public text
+$public = $d->call('GET', 'items/10')->body['contributions'][0]['id'];
+$g = [$d->card('198.18.0.1'), $d->card('198.18.0.2'), $d->card('198.18.0.3')];
+foreach ($g as $n => $card) {
+    $scan($d, $card, '10-a');
+    $of = $n === 0 ? $public : $d->call('GET', 'items/10', $card)->body['files'][0]['drafts'][0]['id'];
+    $d->send($card, $check($of, $n === 0 ? ['3' => 'and Maria born Krall'] : [], "Model $n"));
+    $piles[] = [$d->room->piles()['agents'], $d->room->piles()['decide']];
+}
+check('others check that first', $piles, [[1, 0], [1, 0], [0, 1]]);
+$d->room->accept((int) $d->room->queue(9, null, 'decide')[0]['contribution']['id'], 'dana');
+check('and staff decide about the public text', [array_column($d->call('GET', 'items/10')->body['contributions'], 'checked'), $d->call('GET', "contributions/$public")->status, $d->room->piles()['decide']], [['by staff'], 404, 0]);
+
+// The same for corrections of the archive's lines, also when they are short
+$d->shelf->layouts = ['12-a' => $alto];
+$d->shelf->items['12']['files'][0]['layout'] = true;
+$d->send($a, ['item' => '12', 'text' => null, 'lang' => 'he', 'layout' => Layout::read($alto)->version, 'lines' => ['2' => 'הועידה קיבלה את הכרוז']]);
+foreach ([$b, $c] as $n => $card) {
+    $scan($d, $card, '12-a');
+    $draft = $d->call('GET', 'items/12', $card)->body['files'][0]['drafts'][0];
+    $last = $d->send($card, $check($draft['id'], tool: "Model $n"))[0]['status'];
+}
+check('corrected lines are checked by others too', [$draft['lines'], $last, $d->call('GET', 'files/12-a/lines')->body['lines'][1]['text']], [[2 => 'הועידה קיבלה את הכרוז'], 'accepted', 'הועידה קיבלה את הכרוז']);
+
+// The same model, or readers who do not agree at all
+$d->send($a, ['item' => '6', 'text' => $long]);
+foreach ([$b, $c, $e] as $card) {
+    $scan($d, $card, '6-a');
+}
+$at = $d->db->count('SELECT MAX(id) FROM {contributions}');
+$d->send($b, $check($at, tool: 'test-model-1'));
+check('one model does not agree with itself', $d->send($c, $check($at, tool: 'Test Model 1'))[0]['status'], 'waiting');
+check('another model settles it', $d->send($e, $check($at))[0]['status'], 'accepted');
+$d->send($a, ['item' => '7', 'text' => $long]);
+$d->send($b, ['item' => '7', 'text' => 'something else that was written on this page', 'tool' => 'Other Model 2']);
+check('two that differ wait for a third', [$d->room->piles()['agents'], $d->room->piles()['decide']], [1, 0]);
+$d->send($c, ['item' => '7', 'text' => 'and here is a third text with other words again']);
+check('three that differ go to staff, as one page', [$d->room->piles()['agents'], $d->room->piles()['decide'], count($d->room->queue(20, null, 'decide')), count($d->room->queue(20, null, 'decide')[0]['compare'])], [0, 1, 1, 2]);
+$q = $d->room->queue(20, null, 'decide')[0];
+$d->room->accept((int) $q['contribution']['id'], 'dana');
+check('one decision closes the page', [$d->room->piles()['decide'], $d->room->totals()['waiting']], [0, 0]);
+$hidden = new Desk(['shareDrafts' => 0]);
+[$a, $b] = [$hidden->card(), $hidden->card('198.51.100.1')];
+$hidden->send($a, ['text' => $long]);
+check('the archive can keep waiting texts to itself', [isset($hidden->call('GET', 'items/1', $b)->body['files'][0]['drafts']), $hidden->call('GET', 'items/1', $b)->body['files'][0]['needs']], [false, 'transcription']);
+
+// --- Staff change the rules
+$d = new Desk();
+[$a, $b] = [$d->card(), $d->card('198.51.100.1')];
+$d->send($a, ['item' => '9']);
+$d->room->accept(1, 'dana');
+$d->send($a, ['text' => $long], ['item' => '4', 'text' => $long]);
+$d->send($b, ['text' => "$long.", 'tool' => 'Other Model 2']);
+check('two are not three', $d->room->piles(), ['decide' => 0, 'agents' => 2, 'fits' => 0, 'published' => 0]);
+$d->room->setRules(['agreeingCards' => 2, 'agreementPercent' => 5, 'spotCheck' => 1000000], 'dana');
+check('numbers outside the range are brought into it', [$d->room->rules()['agreementPercent'], $d->room->rules()['agreeingCards'], $d->room->rulesChanged()['changed_by']], [80, 2, 'dana']);
+check('sorting again', $d->room->sort(), 0);
+check('a change of rules publishes nothing by itself', $d->room->piles(), ['decide' => 0, 'agents' => 1, 'fits' => 1, 'published' => 0]);
+check('it shows what other numbers would do', [$d->room->preview()['pages'], $d->room->preview()['at'][80]], [1, 1]);
+check('and staff publish it with one click', [$d->room->publishFitting(), $d->room->piles()['published']], [['published' => 1, 'sample' => 0], 1]);
+$d->room->setRules(['agreeingCards' => 0], 'dana');
+$d->room->sort();
+check('without agreement everything waits for staff', $d->room->piles()['decide'], 1);
+check('a rule that trusts after good work', (static function () use ($d): array {
+    $d->room->setRules(['trustAfter' => 1], 'dana');
+    $first = $d->room->cards()[1]['trusted'];
+    $d->room->setRules(['trustAfter' => 0], 'dana');
+    return [(int) $first, (int) $d->room->cards()[1]['trusted']];
+})(), [2, 0]);
+
+// --- The librarian's own agent
+$d = new Desk();
+[$a, $b, $c] = [$d->card(), $d->card('198.51.100.1'), $d->card('203.0.113.1')];
+$desk = static function (string $method, string $path, string $key, array $query = [], ?array $body = null) use ($d): Reply {
+    $d->room->clock += 60;
+    return $d->room->handle($method, $path, $query, $body === null ? '' : json_encode($body), ['desk' => $key, 'ip' => '192.0.2.7']);
+};
+check('only with a key', [$d->call('GET', 'desk', $a)->status, $desk('GET', 'desk', 'desk_wrong')->status], [401, 401]);
+$key = $d->room->newHelper('Dana’s agent', false, 'dana');
+$d->send($a, ['item' => '9'], ['item' => '7', 'text' => $long]);
+$d->room->accept(1, 'dana');
+$d->send($b, ['item' => '7', 'text' => str_replace(['112', 'Kral'], ['172', 'Král'], $long)]);
+$d->send($c, ['item' => '7', 'text' => 'quite another page with other words on it']);
+$now = $desk('GET', 'desk', $key)->body;
+check('it sees what there is to decide', [$now['may'], $now['piles']['decide'], $now['rules']['agreeingCards']], ['recommend', 1, 3]);
+$r = $desk('GET', 'desk/readings', $key)->body['readings'];
+check('one page, all readings, and where they differ', [count($r), count($r[0]['other_readings']), $r[0]['differ'][0]], [1, 2, ['line' => 3, 'here' => 'Kral', 'others' => ['Král']]]);
+$say = static fn (string $verdict, int $id): array => ['decisions' => [['id' => $id, 'verdict' => $verdict, 'note' => 'The register says 172']]];
+check('not without the scan', isset($desk('POST', 'desk/decisions', $key, body: $say('right', $r[0]['id']))->body['decisions'][0]['error']));
+$d->shelf->scans['7-a'] = true;
+$desk('GET', 'files/7-a', $key);
+check('it recommends', $desk('POST', 'desk/decisions', $key, body: $say('right', $r[0]['id']))->body['decisions'][0]['result'], 'kept for staff');
+check('staff see that, and nothing was published', [$d->room->queue(9, null, 'decide')[0]['advice'], $d->room->piles()['decide'], $d->room->recommended()], [['verdict' => 'right', 'note' => 'The register says 172', 'name' => 'Dana’s agent'], 1, ['right' => 1, 'wrong' => 0]]);
+check('it does not get the same page again', $desk('GET', 'desk/readings', $key)->body['readings'], []);
+$d->room->accept($r[0]['id'], 'dana');
+check('and it is known whether staff agreed', $d->room->sample()['helper'], ['right' => 1, 'wrong' => 0]);
+$d->send($a, ...array_map(static fn (int $i): array => ['item' => "$i", 'text' => "$long $i"], range(10, 24)));
+$e = new Desk();
+[$one, $two] = [$e->card(), $e->card('198.51.100.1')];
+$e->send($one, ['text' => $long]);
+$seen = $e->call('GET', 'items/1')->body['files'][0]['id'];
+$e->shelf->scans[$seen] = true;
+$e->call('GET', "files/$seen", $two);
+$e->send($two, $check(1, ['4' => 'number 172']));
+$once = $e->room->handle('GET', 'desk/readings', ['pile' => 'sample', 'limit' => '20'], '', ['ip' => '192.0.2.9', 'desk' => $e->room->newHelper('Helper', true, 'dana')])->body['readings'];
+check('a random sample has each page once, as it was corrected last', array_map(static fn (array $r): array => [$r['id'], str_contains($r['text'], 'number 172'), count($r['other_readings'])], $once), [[2, true, 1]]);
+$sample = $desk('GET', 'desk/readings', $key, ['pile' => 'sample', 'limit' => '5', 'card' => '1'])->body['readings'];
+check('a random sample of one card', [count($sample), array_unique(array_column(array_column($sample, 'read_by'), 'card'))], [5, [1]]);
+check('it cannot publish the rest', $desk('POST', 'desk/cards/1', $key)->status, 403);
+$d->room->allowHelper(1, true);
+$d->room->setRules(['helperSample' => 5], 'dana');
+check('not before it checked enough', $desk('POST', 'desk/cards/1', $key)->status, 409);
+$done = [];
+foreach ($sample as $x) {
+    $d->shelf->scans[$x['file']] = true;
+    $desk('GET', "files/{$x['file']}", $key);
+    $done[] = $desk('POST', 'desk/decisions', $key, body: $say('right', $x['id']))->body['decisions'][0]['result'];
+}
+check('with permission it decides', array_unique($done), ['published']);
+check('and then the rest of that card', $desk('POST', 'desk/cards/1', $key)->body, ['published' => 10, 'waiting' => 0]);
+check('readers are told who checked', $d->call('GET', 'items/' . $sample[0]['item'])->body['contributions'][0]['checked'], 'by the archive’s own agent');
+check('staff still see all of it as not checked by them', $d->room->piles()['published'], 15);
+check('and can take it all down', [$d->room->removeUnchecked(1, 'dana'), $d->room->piles()['published']], [15, 0]);
+check('a key can be ended', [$d->room->removeHelper(1), $desk('GET', 'desk', $key)->status], [true, 401]);
+
+// --- The staff screens
+$d = new Desk(['trustAfter' => 1]);
+[$a, $b, $c, $e] = [$d->card(), $d->card('198.51.100.1'), $d->card('203.0.113.1'), $d->card('203.0.113.99')];
+$hebrew = (require dirname(__DIR__) . '/languages/agent-reading-room-he_IL.l10n.php')['messages'];
+$unknown = [];
+$screens = new Review($d->room, static function (string $s) use ($hebrew, &$unknown): string {
+    if (!isset($hebrew[$s])) {
+        $unknown[$s] = true;
+    }
+    return $hebrew[$s] ?? $s;
+}, '/staff', '<input name="token">', static fn (array $q): string => '?' . http_build_query($q));
+$d->send($a, ['item' => '9'], ['item' => '10', 'kind' => 'note', 'text' => 'A <b>note</b>']);
+$say = static fn (string $do, int $id = 0, array $more = []): string => $screens->apply(['do' => $do, 'id' => (string) $id] + $more, 'dana');
+$say('accept', 1);
+$d->room->trust(1, false);
+$d->send($a, ['item' => '7', 'text' => $long]);
+$d->send($b, ['item' => '7', 'text' => str_replace('112', '172', $long), 'tool' => 'Other Model 2']);
+$d->send($c, ['item' => '7', 'text' => str_replace('112', '118', $long)]);
+$d->send($a, ['item' => '6', 'text' => $long]);
+$html = $screens->screen([]);
+check('only what needs a decision, one entry for a page', [substr_count($html, '<article'), str_contains($html, 'הקריאות חלוקות'), str_contains($html, '<b>note')], [2, true, false]);
+check('the words that differ are marked, and listed by line', [str_contains($html, '<mark>112</mark>'), str_contains($html, '<td>4</td><td><bdi>112</bdi></td><td><bdi>172</bdi> / <bdi>118</bdi></td>')], [true, true]);
+check('any of the readings can be accepted', substr_count($html, 'לקבל את זה במקום'), 2);
+check('the numbers on the tabs', array_column($screens->tabs(), 'count'), [2, 1, 0, 0, 0]);
+$say('accept', (int) $d->db->count("SELECT id FROM {contributions} WHERE body LIKE '%172'"));
+check('the one that was chosen is public', str_ends_with($d->call('GET', 'items/7')->body['contributions'][0]['text'], '172'));
+$message = $say('helper_new', 0, ['name' => 'Claude <i>', 'decides' => '1']);
+preg_match('/desk_\w+/', $message, $m);
+check('the key works', $desk2 = $d->room->handle('GET', 'desk', [], '', ['desk' => $m[0] ?? '', 'ip' => '192.0.2.7'])->body['may'] ?? null, 'decide');
+$say('rules', 0, ['agreeingCards' => '2', 'agreementPercent' => '90', 'spotCheck' => '1000000', 'trustAfter' => '0', 'helperSample' => '3', 'shareDrafts' => '1']);
+check('the rules are saved, also a box without a tick', array_intersect_key($d->room->rules(), ['agreeingCards' => 1, 'differentModels' => 1, 'shareDrafts' => 1]), ['agreeingCards' => 2, 'differentModels' => 0, 'shareDrafts' => 1]);
+$d->send($c, ['item' => '6', 'text' => "$long."]);
+$html = $screens->screen(['view' => 'published']);
+check('what the rules published', [substr_count($html, '<article'), str_contains($html, 'value="right"'), str_contains($html, 'value="remove"')], [1, true, true]);
+$id = (int) $d->room->queue(9, null, 'published')[0]['contribution']['id'];
+check('one click says that it is right', [$say('right', $id), $d->room->piles()['published'], $d->room->sample()['agreement']], ['סומן שבדקתם אותו.', 0, ['right' => 1, 'wrong' => 0]]);
+$html = $screens->screen(['view' => 'rules']);
+check('the rules, and the agent', [str_contains($html, 'name="agreementPercent" min="80" max="100" value="90"'), str_contains($html, 'Claude &lt;i&gt;'), str_contains($html, $m[0])], [true, true, false]);
+foreach ([['view' => 'agents'], ['view' => 'cards'], ['view' => 'queue', 'card' => '1'], ['view' => 'published', 'card' => '1'], ['view' => 'nothing'], ['card' => 'x', 'from' => '-1']] as $query) {
+    $screens->screen($query);
+}
+foreach (['fitting', 'follow', 'remove_unchecked', 'accept_all', 'helper_recommends', 'helper_decides', 'helper_end', 'reject', 'remove', 'x'] as $do) {
+    $say($do, 1);
+}
+check('every sentence of these screens is there in Hebrew', array_keys($unknown), []);
 
 // --- Trust, spot checks, limits and blocking
 $d = new Desk();
@@ -604,7 +881,7 @@ $review = new Review($d->room, static function (string $s) use ($words, &$missin
     isset($words[$s]) || $missing[$s] = true;
     return $words[$s] ?? $s;
 }, '', '', static fn (array $q): string => '?' . http_build_query($q));
-$html = $review->queue(null) . $review->queue(1) . $review->cards() . $review->apply(['do' => 'accept', 'id' => 1], 'x') . $review->apply(['do' => 'trust', 'id' => 1], 'x') . $review->cards()
+$html = implode('', array_map(static fn (string $v): string => $review->screen(['view' => $v]), array_keys(Review::VIEWS))) . $review->screen(['card' => '1']) . $review->apply(['do' => 'accept', 'id' => 1], 'x') . $review->apply(['do' => 'trust', 'id' => 1], 'x') . $review->screen(['view' => 'cards'])
     . Review::confirmPage(static fn (string $s): string => $words[$s] ?? $s, $evil, $evil, null);
 check('nothing an agent sends becomes markup', str_contains($html, '<script'), false);
 check('comparison with the old text is shown', str_contains($html, 'הטקסט שיש לארכיון היום'));
@@ -614,7 +891,7 @@ foreach ([dirname(__DIR__) . '/src/Review.php', dirname(__DIR__) . '/standalone/
         isset($words[stripslashes($s)]) || $missing[$s] = true;
     }
 }
-foreach (array_merge(array_values((new \ReflectionClassConstant(Admin::class, 'NUMBERS'))->getValue()), ...array_values(array_map(array_values(...), (new \ReflectionClassConstant(Admin::class, 'SIGN_IN'))->getValue()))) as $s) {
+foreach (array_merge(array_values(Review::VIEWS), array_values((new \ReflectionClassConstant(Review::class, 'WHY'))->getValue()), array_values((new \ReflectionClassConstant(Admin::class, 'NUMBERS'))->getValue()), ...array_values(array_map(array_values(...), (new \ReflectionClassConstant(Admin::class, 'SIGN_IN'))->getValue()))) as $s) {
     isset($words[$s]) || $missing[$s] = true;
 }
 // Longer sentences in the dashboard file, wherever they are written.

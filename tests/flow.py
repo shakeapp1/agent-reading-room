@@ -176,7 +176,7 @@ calls = [{"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-0
 run = subprocess.run([sys.executable, str(tool), "mcp"], input="".join(json.dumps({"jsonrpc": "2.0", **c}) + "\n" for c in calls), capture_output=True, text=True, env=env, timeout=100)
 answers = {a["id"]: a for a in map(json.loads, run.stdout.splitlines())}
 check("MCP: one answer for each call", sorted(answers) == [1, 2, 3, 4, 5], run.stdout + run.stderr)
-check("MCP: tools", len(answers[2]["result"]["tools"]) == 13)
+check("MCP: tools", len(answers[2]["result"]["tools"]) == 14)
 check("MCP: search", "Zdenka" in answers[3]["result"]["content"][0]["text"])
 check("MCP: approval must be true, not a word", "Nothing was sent" in answers[4]["result"]["content"][0]["text"], answers[4])
 check("MCP: missing arguments are an error", answers[5]["result"]["isError"])

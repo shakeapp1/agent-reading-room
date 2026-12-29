@@ -41,11 +41,11 @@ try {
     if ($isNew) {
         chmod($database, 0600);
         $db->install();
-        $db->run('PRAGMA user_version = 2');
-    } elseif ($db->count('PRAGMA user_version') < 2) {
-        $db->transaction(static function () use ($db): void {
-            $db->update();
-            $db->run('PRAGMA user_version = 2');
+        $db->run('PRAGMA user_version = 3');
+    } elseif (($had = $db->count('PRAGMA user_version')) < 3) {
+        $db->transaction(static function () use ($db, $had): void {
+            $db->update($had);
+            $db->run('PRAGMA user_version = 3');
         });
     }
     $keyFile = $database . '.key';
@@ -82,6 +82,7 @@ try {
     }
     $room->handle($_SERVER['REQUEST_METHOD'], $path, $_GET, (string) file_get_contents('php://input'), [
         'card' => trim($_SERVER['HTTP_READER_CARD'] ?? ''),
+        'desk' => trim($_SERVER['HTTP_DESK_KEY'] ?? ''),
         'uri' => $_SERVER['REQUEST_URI'] ?? '',
         'signature' => ['input' => $_SERVER['HTTP_SIGNATURE_INPUT'] ?? '', 'signature' => $_SERVER['HTTP_SIGNATURE'] ?? '', 'agent' => $_SERVER['HTTP_SIGNATURE_AGENT'] ?? ''],
         'etag' => $_SERVER['HTTP_IF_NONE_MATCH'] ?? '',

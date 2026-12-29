@@ -44,5 +44,7 @@ return [
     // Any limit in src/Settings.php can be set here too, for example:
     // 'visitorPerDay' => 100,
     // 'creditsPerPage' => 100,
-    // 'agreeingCards' => 2,
+    // Rules that staff save on their own screen come before the ones written here:
+    // 'agreeingCards' => 3,
+    // 'spotCheck' => 20,
 ];

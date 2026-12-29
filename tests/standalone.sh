@@ -15,9 +15,11 @@ with open(work + "/catalog.csv", "w", newline="", encoding="utf-8") as f:
     out.writerow(["r/14", "Register page 14", "https://town.example/r/14", "14.png", "", ""])
     out.writerow(["out", "Path outside", "", "../secret.txt", "", "../secret.txt"])
     out.writerow(["news", "Newspaper page", "https://town.example/news", "news.png", "", "news.xml"])
+    out.writerow(["letter", "Letter", "https://town.example/letter", "letter.png", "", ""])
 open(work + "/secret.txt", "w").write("secret")
 PY
 cp "$work/scans/14.png" "$work/scans/news.png"
+cp "$work/scans/14.png" "$work/scans/letter.png"
 cp tests/layouts/alto.xml "$work/scans/news.xml"
 api=http://127.0.0.1:8099/standalone/index.php
 cat > "$work/config.php" <<PHP
@@ -45,11 +47,21 @@ sed -e "s/'confirmEmail' => true/'signIn' => ['town' => ['name' => 'Town ID', 'i
 mv "$work/config.new" "$work/config.php"
 python3 tests/giving.py "$api" https://town.example/r/14 "$work/provider"
 
-# A database of the version before, which had no lines.
+# Agents check each other, and the staff's own agent decides.
+python3 tests/together.py "$api" "$(python3 tests/staff.py "$api" staff-test key)"
+
+# A database of the first version, which had no lines and no rules.
 python3 - "$work/room.sqlite" <<'PY'
 import sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
-db.executescript("ALTER TABLE arr_contributions DROP COLUMN layout; DROP INDEX arr_contributions_file; PRAGMA user_version = 0")
+for index in ("file", "place", "stage"):
+    db.execute(f"DROP INDEX arr_contributions_{index}")
+for column in ("layout", "review_of", "changed", "place", "stage", "rules_at"):
+    db.execute(f"ALTER TABLE arr_contributions DROP COLUMN {column}")
+for table in ("rules", "helpers", "advice"):
+    db.execute(f"DROP TABLE arr_{table}")
+db.execute("PRAGMA user_version = 0")
+db.commit()
 PY
 curl -s "$api/contributions" | grep -q '"contributions"' && echo "ok      an older database is brought up to date"
 

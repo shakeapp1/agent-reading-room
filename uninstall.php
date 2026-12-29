@@ -5,7 +5,7 @@ defined('WP_UNINSTALL_PLUGIN') || exit;
 global $wpdb;
 $arr_options = get_option('agent_reading_room', []);
 if (!empty($arr_options['erase'])) {
-    foreach (['cards', 'contributions', 'fetched', 'usage'] as $arr_table) {
+    foreach (['cards', 'contributions', 'fetched', 'rules', 'helpers', 'advice', 'usage'] as $arr_table) {
         $wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}arr_{$arr_table}");
     }
     delete_option('agent_reading_room');

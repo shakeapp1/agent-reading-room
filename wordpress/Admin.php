@@ -15,8 +15,7 @@ final class Admin
         'contributorPerMinute' => 'Requests a minute after accepted work',
         'creditsPerPage' => 'Extra reads for each accepted page',
         'creditsPerNote' => 'Extra reads for each accepted note',
-        'agreeingCards' => 'Separate readings that must agree to publish without staff (0 = never)',
-        'spotCheck' => 'Of the work published without staff, one in how many still waits for a check',
+        'creditsPerCheck' => 'Extra reads for each check of another agent’s text',
         'maxWaiting' => 'Contributions one card may have waiting',
     ];
 
@@ -45,7 +44,7 @@ final class Admin
 
     private function menu(): void
     {
-        $waiting = Plugin::option('open') ? Plugin::room()->totals()['waiting'] : 0;
+        $waiting = Plugin::option('open') ? Plugin::room()->piles()['decide'] : 0;
         $title = Plugin::t('Reading room');
         add_menu_page($title, $title . ($waiting > 0 ? ' <span class="awaiting-mod">' . number_format_i18n($waiting) . '</span>' : ''), 'edit_others_posts', self::PAGE, $this->show(...), 'dashicons-book-alt', 26);
     }
@@ -58,10 +57,21 @@ final class Admin
     private function show(): void
     {
         $view = sanitize_key($_GET['view'] ?? (Plugin::option('open') ? 'queue' : 'settings'));
-        $tabs = ['queue' => 'To check', 'cards' => 'Reader cards'] + (current_user_can('manage_options') ? ['settings' => 'Settings'] : []);
+        $review = new Review(
+            Plugin::room(),
+            Plugin::t(...),
+            admin_url('admin-post.php'),
+            '<input type="hidden" name="action" value="arr_review">' . wp_nonce_field('arr_review', '_wpnonce', true, false),
+            fn (array $query): string => $this->url($query),
+        );
+        // The screen first, because it sorts what is waiting. Every value is escaped in Review.
+        $settings = $view === 'settings' && current_user_can('manage_options');
+        $screen = $settings ? '' : $review->screen(array_map('sanitize_key', array_filter(wp_unslash($_GET), 'is_string')));
+        $view = $settings || isset(Review::VIEWS[$view]) ? $view : 'queue';
+        $tabs = $review->tabs() + (current_user_can('manage_options') ? ['settings' => ['label' => Plugin::t('Settings'), 'count' => 0]] : []);
         echo '<div class="wrap"><h1>' . esc_html(Plugin::t('Reading room')) . '</h1><nav class="nav-tab-wrapper">';
-        foreach ($tabs as $name => $label) {
-            echo '<a class="nav-tab' . ($name === $view ? ' nav-tab-active" aria-current="page' : '') . '" href="' . esc_url($this->url(['view' => $name])) . '">' . esc_html(Plugin::t($label)) . '</a>';
+        foreach ($tabs as $name => $tab) {
+            echo '<a class="nav-tab' . ($name === $view ? ' nav-tab-active" aria-current="page' : '') . '" href="' . esc_url($this->url(['view' => $name])) . '">' . esc_html($tab['label'] . ($tab['count'] > 0 ? ' (' . number_format_i18n($tab['count']) . ')' : '')) . '</a>';
         }
         echo '</nav>';
         $message = get_transient('arr_message_' . get_current_user_id());
@@ -69,19 +79,10 @@ final class Admin
             delete_transient('arr_message_' . get_current_user_id());
             echo '<div class="notice notice-success"><p>' . esc_html($message) . '</p></div>';
         }
-        if ($view === 'settings' && isset($tabs['settings'])) {
+        if ($settings) {
             $this->settings();
-        } else {
-            $review = new Review(
-                Plugin::room(),
-                Plugin::t(...),
-                admin_url('admin-post.php'),
-                '<input type="hidden" name="action" value="arr_review">' . wp_nonce_field('arr_review', '_wpnonce', true, false),
-                fn (array $query): string => $this->url($query),
-            );
-            // Every value is escaped in Review.
-            echo $view === 'cards' ? $review->cards() : $review->queue(isset($_GET['card']) ? (int) $_GET['card'] : null);
         }
+        echo $screen;
         echo '</div>';
     }
 
@@ -178,6 +179,8 @@ final class Admin
         foreach (array_keys(self::NUMBERS) as $name) {
             $options[$name] = absint($in[$name] ?? 0);
         }
+        // Rules that an older version kept here stay as they are, until staff change them on the Rules screen.
+        $options += array_intersect_key((array) get_option(Plugin::OPTION, []), array_flip(Settings::RULES));
         update_option(Plugin::OPTION, $options);
         $this->back($options['open'] && $options['types'] === [] ? Plugin::t('Saved. Choose at least one type of item, or the room stays empty.') : Plugin::t('Saved.'));
     }

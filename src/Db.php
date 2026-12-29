@@ -76,6 +76,11 @@ abstract class Db
                 source_url text NOT NULL,
                 license varchar(20) NOT NULL,
                 layout longtext,
+                review_of bigint NOT NULL DEFAULT 0,
+                changed int NOT NULL DEFAULT 0,
+                place varchar(32) NOT NULL DEFAULT '',
+                stage int NOT NULL DEFAULT 1,
+                rules_at int NOT NULL DEFAULT 0,
                 body_hash char(64) NOT NULL,
                 status varchar(10) NOT NULL,
                 basis varchar(10) NOT NULL,
@@ -90,6 +95,8 @@ abstract class Db
             "CREATE INDEX {contributions}_card ON {contributions} (card_id, status)",
             "CREATE INDEX {contributions}_status ON {contributions} (status, id)",
             "CREATE INDEX {contributions}_file ON {contributions} (file_id, status)",
+            "CREATE INDEX {contributions}_place ON {contributions} (place, status)",
+            "CREATE INDEX {contributions}_stage ON {contributions} (status, stage, id)",
             "CREATE UNIQUE INDEX {contributions}_once ON {contributions} (card_id, body_hash)",
             "CREATE INDEX {cards}_person ON {cards} (person)",
             "CREATE TABLE {fetched} (
@@ -97,6 +104,7 @@ abstract class Db
                 body text NOT NULL,
                 fetched_at bigint NOT NULL
             ) $end",
+            ...$this->deskTables(),
             "CREATE TABLE {usage} (
                 bucket varchar(80) NOT NULL,
                 period varchar(20) NOT NULL,
@@ -113,10 +121,54 @@ abstract class Db
         }
     }
 
-    /** Adds what this version keeps to tables that an older version made. */
-    public function update(): void
+    /** The rules that staff set, the agents that work for them, and what these agents said about texts. */
+    private function deskTables(): array
     {
-        $this->run('ALTER TABLE {contributions} ADD COLUMN layout longtext');
-        $this->run('CREATE INDEX {contributions}_file ON {contributions} (file_id, status)');
+        $id = $this->autoId();
+        $end = $this->tableSuffix();
+        return [
+            "CREATE TABLE {rules} (
+                name varchar(40) NOT NULL PRIMARY KEY,
+                value int NOT NULL,
+                changed_at varchar(20) NOT NULL,
+                changed_by varchar(120) NOT NULL
+            ) $end",
+            "CREATE TABLE {helpers} (
+                id $id,
+                token_hash char(64) NOT NULL,
+                name varchar(120) NOT NULL,
+                decides int NOT NULL,
+                created_by varchar(120) NOT NULL,
+                created_at varchar(20) NOT NULL,
+                used_at varchar(20) NOT NULL
+            ) $end",
+            "CREATE TABLE {advice} (
+                contribution_id bigint NOT NULL PRIMARY KEY,
+                helper_id bigint NOT NULL,
+                verdict varchar(10) NOT NULL,
+                note text NOT NULL,
+                agrees int NOT NULL,
+                created_at varchar(20) NOT NULL
+            ) $end",
+        ];
+    }
+
+    /** Adds what this version keeps to tables that an older version made. */
+    public function update(int $from): void
+    {
+        if ($from < 2) {
+            $this->run('ALTER TABLE {contributions} ADD COLUMN layout longtext');
+            $this->run('CREATE INDEX {contributions}_file ON {contributions} (file_id, status)');
+        }
+        if ($from < 3) {
+            foreach (['review_of bigint NOT NULL DEFAULT 0', 'changed int NOT NULL DEFAULT 0', "place varchar(32) NOT NULL DEFAULT ''", 'stage int NOT NULL DEFAULT 1', 'rules_at int NOT NULL DEFAULT 0'] as $column) {
+                $this->run("ALTER TABLE {contributions} ADD COLUMN $column");
+            }
+            $this->run('CREATE INDEX {contributions}_place ON {contributions} (place, status)');
+            $this->run('CREATE INDEX {contributions}_stage ON {contributions} (status, stage, id)');
+            foreach ($this->deskTables() as $sql) {
+                $this->run($sql);
+            }
+        }
     }
 }
