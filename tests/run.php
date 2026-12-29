@@ -405,6 +405,26 @@ if (function_exists('sodium_crypto_sign_verify_detached')) {
     check('a signature that does not name the site is ignored', $signed('items', '("signature-agent";key="s")')->status, 429);
     $signed('items', agent: 'https://evil.example');
     check('an address from a request is never opened', count(array_unique($d->asked)), 1);
+
+    // Google-style Web Bot Auth (agent.bot.goog, label g) with @scheme, @query and member parameters.
+    $gKey = ['alg' => 'EdDSA', 'kty' => 'OKP', 'crv' => 'Ed25519', 'kid' => 'DYiMjA', 'x' => $public['x']];
+    $gVerify = static function (string $path, string $signedPath, string $agentHeader = 'g="https://agent.bot.goog"', string $alg = 'ed25519') use ($pair, $gKey): ?string {
+        $now = 1735689700;
+        $components = '("@method" "@scheme" "@authority" "@path" "@query" "signature-agent";key="g")';
+        $params = "$components;created=1735689600;expires=1735693200;keyid=\"DYiMjA\";alg=\"$alg\";tag=\"web-bot-auth\"";
+        [$barePath, $query] = array_pad(explode('?', $signedPath, 2), 2, '');
+        $base = "\"@method\": GET\n\"@scheme\": https\n\"@authority\": a.example\n\"@path\": $barePath\n\"@query\": ?$query\n\"signature-agent\";key=\"g\": \"https://agent.bot.goog\"\n\"@signature-params\": $params";
+        $headers = [
+            'input' => "g=$params",
+            'signature' => 'g=:' . base64_encode(sodium_crypto_sign_detached($base, sodium_crypto_sign_secretkey($pair))) . ':',
+            'agent' => $agentHeader,
+        ];
+        return Signature::verify($headers, ['method' => 'GET', 'scheme' => 'https', 'authority' => 'a.example', 'path' => $path], ['agent.bot.goog'], static fn (): array => [$gKey], $now);
+    };
+    check('Google Web Bot Auth with @scheme and @query', $gVerify('/api/items?limit=5', '/api/items?limit=5'), 'agent.bot.goog');
+    check('Google Web Bot Auth with empty @query', $gVerify('/api/items', '/api/items'), 'agent.bot.goog');
+    check('tampered query string is rejected', $gVerify('/api/items?limit=50', '/api/items?limit=5'), null);
+    check('member parameters and uppercase alg work', $gVerify('/api/items?limit=5', '/api/items?limit=5', 'g="https://agent.bot.goog";v=1', 'Ed25519'), 'agent.bot.goog');
 } else {
     echo "Skipped: signed requests, because this PHP has no sodium.\n";
 }

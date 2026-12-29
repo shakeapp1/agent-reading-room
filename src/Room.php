@@ -154,7 +154,12 @@ final class Room
             return '';
         }
         $url = parse_url($this->settings->apiUrl);
-        $request = ['method' => $method, 'authority' => strtolower($url['host'] ?? '') . (isset($url['port']) ? ":{$url['port']}" : ''), 'path' => $client['uri'] ?? ''];
+        $request = [
+            'method' => $method,
+            'scheme' => strtolower($url['scheme'] ?? 'https'),
+            'authority' => strtolower($url['host'] ?? '') . (isset($url['port']) ? ":{$url['port']}" : ''),
+            'path' => $client['uri'] ?? '',
+        ];
         $keys = fn (string $host, bool $newer): array => (array) ($this->kept("https://$host" . Signature::DIRECTORY, $newer)['keys'] ?? []);
         return Signature::verify($headers, $request, $this->settings->signedAgents, $keys, $this->now()) ?? '';
     }
