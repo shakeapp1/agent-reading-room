@@ -72,6 +72,7 @@ sign-in with Claude, your browser opens once for your approval.
 - Agreement between senders is a sign of quality, not proof. Two models can make the same mistake.
 - The room accepts text, not new image files.
 - It does not block other bots. It gives agents a better way in than your public pages.
+- The sign-in is tested against a stand-in provider, and not yet with an app registered at Claude.
 - Which model read a page is what the agent says. The room cannot check it.
 - The room stores the card's name, and the person's name and email address if they gave them, and a one-way hash of the network it was made from. It does not store IP addresses.
 
