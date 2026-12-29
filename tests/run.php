@@ -203,12 +203,9 @@ check('accepted text is not accepted again', isset($d->send($other, [])[0]['erro
 // --- Parts of a page do not multiply the pay
 $d = new Desk(['creditsPerPage' => 100, 'creditsPerNote' => 1]);
 $a = $d->card();
-$d->send($a, ['item' => '8', 'page' => 1, 'region' => '0,0,9,9', 'text' => 'line one'], ['item' => '8', 'page' => 1, 'region' => '0,9,9,9', 'text' => 'line two'], ['item' => '8', 'page' => 2, 'text' => 'next page']);
-check('accept all', $d->room->acceptAll(1, 'dana'), 3);
-check('page paid once', $d->call('GET', 'cards/me', $a)->body['credits'], 201);
-$d->send($a, ['page' => 1, 'text' => 'one image'], ['page' => 2, 'text' => 'the same image']);
-$d->room->acceptAll(1, 'dana');
-check('an image is one page', $d->call('GET', 'cards/me', $a)->body['credits'], 302);
+$d->send($a, ['region' => '0,0,9,9', 'text' => 'line one'], ['region' => '0,9,9,9', 'text' => 'line two'], ['page' => 2, 'text' => 'the same image'], ['item' => '8', 'page' => 1, 'text' => 'first page'], ['item' => '8', 'page' => 2, 'text' => 'next page']);
+check('accept all', $d->room->acceptAll(1, 'dana'), 5);
+check('page paid once, and an image is one page', $d->call('GET', 'cards/me', $a)->body['credits'], 302);
 
 // --- Needs, search, annotations
 check('needs', array_column($d->call('GET', 'items', $a, ['limit' => 2])->body['items'][0]['files'], 'needs'), [null]);
