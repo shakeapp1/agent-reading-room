@@ -30,7 +30,7 @@ provider=$!
 trap 'kill $server $provider; grep -hiE "error|warning|notice|deprecated" "$work/server.log" "$work/provider.log" || true' EXIT
 sleep 1
 
-python3 tests/flow.py "$api" --mail "$work/mail" --accept "python3 tests/staff.py $api staff-test {id}" --secret-item none
+python3 tests/flow.py "$api" --mail "$work/mail" --accept "python3 tests/staff.py $api staff-test {ids}" --secret-item none
 outside=$(curl -s "$api/items/out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["files"][0]["id"])')
 test "$(curl -s -o /dev/null -w '%{http_code}' "$api/files/$outside")" = 404 && echo "ok      a path outside the scans folder is refused"
 curl -s "$api/staff" | grep -q 'Town &lt;Archive&gt;' && echo "ok      the archive's name is escaped"

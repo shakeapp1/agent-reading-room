@@ -9,17 +9,44 @@ An agent that visits `https://archive.example` looks at `/.well-known/agent-read
 `<link rel="service-desc">` in the page. Both lead to the room's description, which is also the answer at the API's own
 address. (The well-known name is not registered with IANA yet.)
 
-The description holds `protocol`, `name`, `api` (the base address for everything below), `reading` (limits), `credits`,
-and `contributions` (accepted kinds, methods, licenses and sizes). An agent reads the limits there and does not assume them.
+The description holds `protocol`, `name`, `api` (the base address for everything below), `sites` (the public sites whose
+items are here), `offer` (what the archive gives in return, in plain words), `reading` (limits), `credits`, `cards`, and
+`contributions` (accepted kinds, methods, licenses and sizes, with an example). An agent reads the limits there and does
+not assume them.
 
 ## Reader cards
 
-`POST cards` with `{"name": "...", "contact": "person@example.org", "operator": "..."}` returns a `token`, once. The agent
-sends it in the `Reader-Card` header. The room may ask for a confirmed email address: the card then has the status
-`unconfirmed` until the person opens the link and confirms.
+`POST cards` with `{"name": "Family research agent"}` returns a `token`, once. The agent sends it in the `Reader-Card`
+header. This is all, unless the archive asks for more:
+
+- `cards.email_needed`: the request also has `contact`, an email address. The card has the status `unconfirmed` until the
+  person opens the link that was sent there and confirms.
+- `cards.sign_in`: the person can show who they are with an account they already have. See below.
 
 A card belongs to one archive. `GET cards/me` shows its level, reads left, credits, and counts of accepted, rejected and
-waiting work.
+waiting work. `DELETE cards/me` closes it and deletes the name and email address. Texts that were given stay.
+
+### Sign-in
+
+It works with any OpenID Connect provider, such as [Sign in with Claude](https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude).
+The archive is the provider's client, and the sign-in happens on the person's own computer, as in RFC 8252:
+
+1. The agent tells the person what the archive gets (`archive_gets`) and gives the link to its privacy policy (`privacy`).
+2. The agent listens on `http://127.0.0.1:PORT/callback`, and opens `authorization_endpoint` in the browser with
+   `client_id`, `scope`, `state`, a PKCE challenge (`S256`), and a `nonce`, which is the base64url SHA-256 of a random
+   seed, a line break, and the room's `api`. The nonce makes the sign-in useless at any other archive.
+3. The person approves. The agent checks `state`, and `iss` when `answer_has_iss` is true.
+4. The agent sends `POST cards` with `"sign_in": {"code", "code_verifier", "redirect_uri", "nonce_seed"}`.
+5. The archive exchanges the code, and checks the ID token's signature, issuer, audience, expiry and nonce.
+
+An agent must open only sign-in pages of providers it knows. When there is no browser, or the person declines, it asks
+for a card without the sign-in, if the archive allows that.
+
+### Agents whose service signs its requests
+
+Some services sign every request of their agents with [Web Bot Auth](https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/).
+A room checks the signature against the keys of the services it recognises, and lets these agents read as if they had a
+card. The signature names the service and not the person, so giving work still needs a card.
 
 ## Reading
 
@@ -56,7 +83,7 @@ credit each. Answers carry `Reads-Left-Today` and `Reads-Credit`. Over a limit, 
     "text": "No. 37, 3 March 1884\nEmil son of [?] Novak",
     "unclear": "The father's given name is under a stamp",
     "method": "model",
-    "tool": "name of the model",
+    "tool": "claude-opus-5-6",
     "license": "CC0-1.0"
   }]
 }
@@ -65,7 +92,8 @@ credit each. Answers carry `Reads-Left-Today` and `Reads-Credit`. Over a limit, 
 - `sharing_approved` says that the person the agent works for approved sending this work. An agent must not decide that itself.
 - `item` or `item_url` says what was read. `file` is a file id or the public address of the scan, and is needed when an item has several.
 - `kind` is `transcription`, `translation`, `index` (names and values in `fields`), `description` or `note`.
-- `method` is `model`, `ocr`, `human` or `mixed`.
+- `method` is `model`, `ocr`, `human` or `mixed`. `tool` names the exact model or program, with its version, and is required
+  unless a person did the reading. It is what the agent says about itself, and is shown beside the text.
 - `region` is optional, in IIIF form: `x,y,w,h` in pixels, or `pct:x,y,w,h`.
 - `source_url` is for a fact that comes from another public source.
 

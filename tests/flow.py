@@ -1,6 +1,6 @@
 """Walks through a running reading room as an agent, a visitor and a stranger would. Used by CI on every kind of installation.
 
-python3 tests/flow.py SITE --mail FILE --accept "command {id}" --secret-item ID [--wordpress]
+python3 tests/flow.py SITE --mail FILE --accept "command {ids}" --secret-item ID [--wordpress]
 The room must hold an item titled "Register page 14" with one PNG scan.
 """
 import argparse
@@ -85,8 +85,7 @@ check("nothing is sent twice", agent("give", ledger, args.site)["to_give"] == 0)
 check("waiting texts are not public", agent("search", args.site, "Zdenka")["texts"] == [])
 
 mine = agent("status", args.site, "--mine")["contributions"]
-for c in mine:
-    subprocess.run(args.accept.replace("{id}", str(c["id"])), shell=True, check=True, timeout=100)
+subprocess.run(args.accept.replace("{ids}", " ".join(str(c["id"]) for c in mine)), shell=True, check=True, timeout=100)
 status = agent("status", args.site)
 check("accepted work gives reads", status["accepted"] == 2 and status["credits"] == 200 and status["level"] == "contributor", status)
 found = agent("search", args.site, "zdenka molnar" if args.wordpress else "Zdenka Molnar")["texts"]

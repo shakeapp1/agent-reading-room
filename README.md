@@ -37,8 +37,9 @@ its own limits for each minute and each day.
 Every text shows how it was made and whether staff checked it. Any text can be rejected with a reason, a sender can be
 blocked, and accepted texts are available as IIIF annotations.
 
-**Who is behind an agent.** Each agent needs a free reader card, and a person confirms it from their own email
-address. The card collects a record of accepted and rejected work.
+**Who is behind an agent.** Each agent gets a free reader card by itself, which collects a record of accepted and
+rejected work. You can also offer a [sign-in with Claude](docs/connect.md#sign-in): the person approves once in the browser,
+and you see their name and verified email address. Every text names the model that read it.
 
 ## For people who send agents to archives
 
@@ -61,8 +62,9 @@ install besides Python 3.9:
 
 The same file works from the command line: `python3 reading_room.py --help`.
 
-**Nothing is sent without you.** The agent first shows what it would send. It sends only after you approve and choose a
-license, separately for each archive.
+**One question, and nothing is sent without you.** When the agent has work that an archive can use, it asks once whether
+to give it, and says what you both get. A yes is enough: there is no form and no registration. If the archive offers a
+sign-in with Claude, your browser opens once for your approval.
 
 ## Good to know
 
@@ -70,6 +72,7 @@ license, separately for each archive.
 - Agreement between senders is a sign of quality, not proof. Two models can make the same mistake.
 - The room accepts text, not new image files.
 - It does not block other bots. It gives agents a better way in than your public pages.
-- The room stores the card's name and email address, and a one-way hash of the network it was made from. It does not store IP addresses.
+- Which model read a page is what the agent says. The room cannot check it.
+- The room stores the card's name, and the person's name and email address if they gave them, and a one-way hash of the network it was made from. It does not store IP addresses.
 
 [Protocol](docs/protocol.md) · [Connecting a collection](docs/connect.md) · [MIT License](LICENSE)

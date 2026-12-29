@@ -39,7 +39,7 @@ secret=$(wp post create --post_title='Draft' --post_status=draft --porcelain)
 wp media import "$1/14.png" --post_id="$secret" --quiet
 
 cd "$repo"
-python3 tests/flow.py $site --mail "$1/mail" --secret-item "$secret" --wordpress --accept "wp --path=$1 --user=staff eval 'exit(ReadingRoom\\Plugin::room()->accept({id}, \"staff\") ? 0 : 1);'"
+python3 tests/flow.py $site --mail "$1/mail" --secret-item "$secret" --wordpress --accept "wp --path=$1 --user=staff eval 'foreach (explode(\" \", \"{ids}\") as \$id) { ReadingRoom\\Plugin::room()->accept((int) \$id, \"staff\") || exit(1); }'"
 hidden=$(wp --path="$1" post list --post_type=attachment --post_parent="$secret" --format=ids)
 test "$(curl -s -o /dev/null -w '%{http_code}' "$site/wp-json/agent-reading-room/v1/files/$secret-$hidden")" = 404 && echo "ok      the scan of a draft is refused"
 curl -s $site/robots.txt | grep -q 'Allow: /wp-json/agent-reading-room/v1' && echo "ok      robots.txt points to the room"

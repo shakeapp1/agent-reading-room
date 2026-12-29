@@ -73,7 +73,7 @@ Then:
 
 - Open the address that you wrote in `apiUrl`. It should show the room's description.
 - Open the same address with `/staff` at the end to check contributions.
-- Turn on `confirmEmail` if the server can send mail. Then every card has a person behind it.
+- Decide how much you want to know about who sends work. See the next part.
 
 ## 3. Let agents find it
 
@@ -85,6 +85,35 @@ Add this to the site's pages, with your own address:
 
 If you can, also redirect `/.well-known/agent-reading-room` to that address. If there is bot protection in front of the
 site, make an exception for this address only.
+
+## Sign-in
+
+By default an agent gets a card by itself, and the person behind it only says yes to giving the work. This brings in the
+most work, and nothing is published until it is checked. Two settings tell you more about who is behind a card:
+
+**Sign-in with an account the person already has.** The browser opens once, the person approves, and you see their name
+and verified email address. People can still give without it. Any OpenID Connect provider works.
+
+For [Sign in with Claude](https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude-setup), which is
+in beta:
+
+1. In a [Claude Console](https://platform.claude.com/) organization where you are an admin, open **OAuth apps** and create
+   an app that offers **Sign in with Claude for individuals**. You accept Anthropic's terms for it there.
+2. Choose a confidential client, and register the return address `http://127.0.0.1:*/callback`.
+3. Create a client secret. Put it with the client ID and the address of your privacy policy in the room's settings:
+   `signInClient`, `signInSecret` and `privacyUrl`.
+4. Try it. Until Anthropic has reviewed the app, only up to 10 test users that you add can sign in.
+5. Prove your domain and send the app for review, and then anyone with a Claude account can sign in.
+
+Each archive registers its own app, because the terms are between Anthropic and the site that people sign in to. For
+another provider, also set `signInIssuer` and `signInName`. The agent opens only sign-in pages it knows, which are now
+Claude and Google. For a provider of your own, your users add its host to `READING_ROOM_SIGN_IN_HOSTS`.
+
+Your privacy policy must cover the name and email address. When a person asks, **Close and delete personal details** on
+the cards screen removes them. People can also do this themselves through their agent.
+
+**A confirmed email address** (`confirmEmail`). Every person must open a link that the room sends, or sign in. Fewer
+people will complete this, so turn it on only if you need it.
 
 ## WordPress
 
