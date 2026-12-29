@@ -122,8 +122,11 @@ final class SignIn
             }
         }
         $for = (array) ($claims['aud'] ?? []);
+        $issuers = $this->settings->signInIssuer === 'https://accounts.google.com'
+            ? ['https://accounts.google.com', 'accounts.google.com']
+            : [$this->settings->signInIssuer];
         $good = $signed
-            && ($claims['iss'] ?? '') === $this->settings->signInIssuer
+            && in_array($claims['iss'] ?? '', $issuers, true)
             && $for === [$this->settings->signInClient]
             && (int) ($claims['exp'] ?? 0) > $now
             && (int) ($claims['nbf'] ?? 0) <= $now + 60

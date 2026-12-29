@@ -84,7 +84,7 @@ return ['domain' => 'agent-reading-room', 'language' => 'he_IL', 'plural-forms' 
     'closed' => 'סגור',
     'Close and delete personal details' => 'סגירה ומחיקת פרטים אישיים',
     'Sign-in for contributors' => 'התחברות של תורמים',
-    'Optional. The person behind an agent signs in once with an account they already have, such as Claude, and you see their name and verified email address. Register an app with the provider first, with this return address:' => 'לא חובה. מי שמפעיל את הסוכן מתחבר פעם אחת עם חשבון שכבר יש לו, כמו קלוד, ואתם רואים את השם ואת כתובת המייל המאומתת שלו. קודם צריך לרשום אפליקציה אצל הספק, עם כתובת החזרה הזאת:',
+    'Optional. The person behind an agent signs in once with an account they already have, such as Claude or Google, and you see their name and verified email address. Register an app (for Google, a Desktop app) with this return address:' => 'לא חובה. מי שמפעיל את הסוכן מתחבר פעם אחת עם חשבון שכבר יש לו, כמו קלוד או גוגל, ואתם רואים את השם ואת כתובת המייל המאומתת שלו. קודם צריך לרשום אפליקציה אצל הספק (בגוגל: אפליקציית מחשב, Desktop app), עם כתובת החזרה הזאת:',
     'How to set it up' => 'איך מגדירים',
     'Client ID' => 'מזהה לקוח (Client ID)',
     'Client secret' => 'סוד לקוח (Client secret)',

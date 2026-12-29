@@ -105,7 +105,18 @@ in beta:
 4. Try it. Until Anthropic has reviewed the app, only up to 10 test users that you add can sign in.
 5. Prove your domain and send the app for review, and then anyone with a Claude account can sign in.
 
-Each archive registers its own app, because the terms are between Anthropic and the site that people sign in to. For
+For Sign in with Google:
+
+1. In [Google Cloud Console](https://console.cloud.google.com/auth/clients), configure the OAuth consent screen for external
+   users and create an OAuth client ID of type **Desktop app** (unlike a Web application client, a Desktop app
+   automatically allows `http://127.0.0.1` on any port, as in RFC 8252).
+2. Put the client ID (`...apps.googleusercontent.com`), the client secret, and the address of your privacy policy in
+   `signInClient`, `signInSecret` and `privacyUrl`. Because the client ID ends in `.apps.googleusercontent.com`,
+   `signInName` and `signInIssuer` switch to Google automatically.
+3. Publish the app on the Audience page when you are ready for anyone with a Google account to sign in (while in Testing,
+   only test users you list can sign in).
+
+Each archive registers its own app, because the terms are between the provider and the site that people sign in to. For
 another provider, also set `signInIssuer` and `signInName`. The agent opens only sign-in pages it knows, which are now
 Claude and Google. For a provider of your own, your users add its host to `READING_ROOM_SIGN_IN_HOSTS`.
 

@@ -91,6 +91,15 @@ final class Settings
         $s->spotCheck = max(1, $s->spotCheck);
         $s->agreeingCards = $s->agreeingCards === 1 ? 2 : $s->agreeingCards;
         $s->agreementPercent = min(100, max(80, $s->agreementPercent));
+        $s->signInIssuer = rtrim($s->signInIssuer, '/');
+        if (str_ends_with($s->signInClient, '.apps.googleusercontent.com')) {
+            if (($values['signInIssuer'] ?? '') === '' || $s->signInIssuer === 'https://identity.anthropic.com/users') {
+                $s->signInIssuer = 'https://accounts.google.com';
+            }
+            if (($values['signInName'] ?? '') === '' || $s->signInName === 'Claude') {
+                $s->signInName = 'Google';
+            }
+        }
         return $s;
     }
 }

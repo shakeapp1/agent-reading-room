@@ -424,7 +424,7 @@ SITE = text("Address of the archive, such as https://archive.example")
 LEDGER = text("Path of the ledger file (.jsonl) that keeps the readings of this project")
 TOOLS = {
     "reading_room": (room, "Look for a reading room on an archive's site. Returns its limits and what it accepts.", {"site": SITE}, ["site"]),
-    "get_reader_card": (get_card, "Get a free reader card, which allows more reading. Most archives need only a name. If the archive wants an email address, ask the user first: they confirm the card by a link sent to them. If the archive offers a sign-in, such as Claude, the browser opens and the user approves there: tell them first, with the archive's privacy link.",
+    "get_reader_card": (get_card, "Get a free reader card, which allows more reading. Most archives need only a name. If the archive wants an email address, ask the user first: they confirm the card by a link sent to them. If the archive offers a sign-in, such as Claude or Google, the browser opens and the user approves there: tell them first, with the archive's privacy link.",
                         {"site": SITE, "name": text("What the agent is called and what it is for, such as 'Family research agent'"), "email": text("Only if the archive wants it: the user's email address, given by them for this"), "operator": text("Who runs the agent, if the user wants to say"),
                          "sign_in_first": {"type": "boolean", "description": "false if the user does not want to sign in"}}, ["site", "name"]),
     "close_reader_card": (close_card, "Close the reader card, and have the archive delete the user's name and email address. Readings that were given stay.", {"site": SITE}, ["site"]),

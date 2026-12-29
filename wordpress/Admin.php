@@ -117,7 +117,7 @@ final class Admin
         echo '<tr><th scope="row"><label for="arr-description">' . esc_html(Plugin::t('About the collection')) . '</label></th><td><textarea id="arr-description" name="description" rows="3" class="large-text" dir="auto">' . esc_textarea($settings->description) . '</textarea></td></tr>';
         echo '<tr><th scope="row"><label for="arr-terms">' . esc_html(Plugin::t('Link to terms of use')) . '</label></th><td><input id="arr-terms" type="url" name="termsUrl" class="regular-text" dir="ltr" value="' . esc_attr($settings->termsUrl) . '"></td></tr>';
         echo $check('show', 'Show accepted texts, and a line for agents, on the page of each item', !empty($options['show']) || !isset($options['open']));
-        echo '<tr><th scope="row">' . esc_html(Plugin::t('Sign-in for contributors')) . '</th><td><p>' . esc_html(Plugin::t('Optional. The person behind an agent signs in once with an account they already have, such as Claude, and you see their name and verified email address. Register an app with the provider first, with this return address:'))
+        echo '<tr><th scope="row">' . esc_html(Plugin::t('Sign-in for contributors')) . '</th><td><p>' . esc_html(Plugin::t('Optional. The person behind an agent signs in once with an account they already have, such as Claude or Google, and you see their name and verified email address. Register an app (for Google, a Desktop app) with this return address:'))
             . ' <code dir="ltr">http://127.0.0.1:*/callback</code></p><p><a href="https://github.com/shakeapp1/agent-reading-room/blob/main/docs/connect.md#sign-in">' . esc_html(Plugin::t('How to set it up')) . '</a></p></td></tr>';
         foreach (self::SIGN_IN as $name => $label) {
             $secret = $name === 'signInSecret';

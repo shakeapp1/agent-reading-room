@@ -274,7 +274,7 @@ check('its waiting work is rejected', $d->room->totals()['waiting'], 0);
 
 // --- The person behind the agent signs in
 /** A sign-in service, with one person who approves. */
-function provider(Desk $d, array $claims = [], array $head = [], string $signWith = 'ec', array $about = []): void
+function provider(Desk $d, array $claims = [], array $head = [], string $signWith = 'ec', array $about = [], string $id = 'https://sign.example', string $aud = 'room'): void
 {
     static $keys;
     $keys ??= [
@@ -282,7 +282,6 @@ function provider(Desk $d, array $claims = [], array $head = [], string $signWit
         'rsa' => openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]),
         'other' => openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']),
     ];
-    $id = 'https://sign.example';
     $pad = static fn (string $n): string => str_pad(ltrim($n, "\0"), 32, "\0", STR_PAD_LEFT);
     $ec = openssl_pkey_get_details($keys['ec'])['ec'];
     $rsa = openssl_pkey_get_details($keys['rsa'])['rsa'];
@@ -292,12 +291,12 @@ function provider(Desk $d, array $claims = [], array $head = [], string $signWit
             ['kty' => 'EC', 'crv' => 'P-256', 'alg' => 'ES256', 'kid' => 'ec', 'x' => SignIn::base64url($pad($ec['x'])), 'y' => SignIn::base64url($pad($ec['y']))],
             ['kty' => 'RSA', 'alg' => 'RS256', 'kid' => 'rsa', 'n' => SignIn::base64url($rsa['n']), 'e' => SignIn::base64url($rsa['e'])],
         ]]),
-        "$id/t" => static function (?array $form) use ($d, $claims, $head, $signWith, $keys, $pad, $id): ?string {
+        "$id/t" => static function (?array $form) use ($d, $claims, $head, $signWith, $keys, $pad, $id, $aud): ?string {
             if ($form['code'] !== 'good' || $form['client_secret'] !== 'hush') {
                 return null;
             }
             $signed = SignIn::base64url(json_encode($head + ['alg' => $signWith === 'rsa' ? 'RS256' : 'ES256', 'kid' => $signWith === 'rsa' ? 'rsa' : 'ec'])) . '.' . SignIn::base64url(json_encode($claims + [
-                'iss' => $id, 'sub' => 'p1', 'aud' => 'room', 'exp' => $d->room->clock + 600, 'nonce' => SignIn::nonce('seed', 'https://a.example/api'), 'name' => 'Dana  Example', 'email' => 'dana@example.org', 'email_verified' => true,
+                'iss' => $id, 'sub' => 'p1', 'aud' => $aud, 'exp' => $d->room->clock + 600, 'nonce' => SignIn::nonce('seed', 'https://a.example/api'), 'name' => 'Dana  Example', 'email' => 'dana@example.org', 'email_verified' => true,
             ]));
             openssl_sign($signed, $signature, $keys[$signWith], OPENSSL_ALGO_SHA256);
             if ($signWith !== 'rsa') {
@@ -362,6 +361,22 @@ check('texts that were given stay', count($d->call('GET', 'items/9')->body['cont
 $d->room->block(2, 'dana');
 $d->room->forget(2);
 check('a blocked person does not come back by signing in again', $enter($d)->status, 403);
+
+$googleClient = '123-abc.apps.googleusercontent.com';
+$gs = Settings::from(['signInClient' => $googleClient]);
+check('Google client ID switches provider automatically', [$gs->signInName, $gs->signInIssuer], ['Google', 'https://accounts.google.com']);
+$gs = Settings::from(['signInClient' => $googleClient, 'signInName' => 'Claude', 'signInIssuer' => 'https://identity.anthropic.com/users']);
+check('Google client ID overrides pre-filled Claude defaults', [$gs->signInName, $gs->signInIssuer], ['Google', 'https://accounts.google.com']);
+$d = new Desk(['signInIssuer' => 'https://sign.example/'] + $options);
+provider($d);
+check('trailing slash on signInIssuer is normalized', $enter($d)->status, 201);
+$d = new Desk(['signInClient' => $googleClient, 'signInSecret' => 'hush', 'privacyUrl' => 'https://a.example/privacy']);
+provider($d, ['iss' => 'accounts.google.com', 'name' => ''], signWith: 'rsa', id: 'https://accounts.google.com', aud: $googleClient);
+$r = $enter($d);
+check('Google bare issuer and email fallback work', [$r->status, $r->body['signed_in_as'], $d->room->cards()[0]['signed_in']], [201, 'dana@example.org', 'Google']);
+$d = new Desk($options);
+provider($d, ['iss' => 'accounts.google.com']);
+check('bare Google issuer is rejected for other providers', $enter($d)->status, 422);
 
 // --- Services that sign their requests
 if (function_exists('sodium_crypto_sign_verify_detached')) {

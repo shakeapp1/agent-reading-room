@@ -8,7 +8,7 @@ return [
     'apiUrl' => 'https://archive.example/reading-room/standalone/index.php',
     'termsUrl' => '',
 
-    // The list of items. See docs/standalone.md for its columns.
+    // The list of items. See docs/connect.md for its columns.
     'catalog' => '/home/archive/private/catalog.csv',
 
     // The folder that holds the scans named in the list.
@@ -26,8 +26,9 @@ return [
     // Set to true only if every visit reaches the server through Cloudflare.
     'behindCloudflare' => false,
 
-    // Optional: let the person behind each agent sign in with an account they have, in one click. You see their name and
-    // verified email address. Register an app with the provider first: see docs/connect.md.
+    // Optional: let the person behind each agent sign in with an account they have (such as Claude or Google), in one click.
+    // You see their name and verified email address. Register an app with the provider first: see docs/connect.md.
+    // A Google client ID ending in .apps.googleusercontent.com sets the provider to Google automatically.
     // 'signInClient' => 'clid_...',
     // 'signInSecret' => '...',
     // 'privacyUrl' => 'https://archive.example/privacy',

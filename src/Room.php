@@ -243,7 +243,7 @@ final class Room
             'card' => $id,
             'status' => $confirm ? 'unconfirmed' : 'active',
             'next' => $confirm ? 'The person who runs the agent opens the link that was sent to them. Then the card works.' : null,
-            'signed_in_as' => $person === null ? null : $operator,
+            'signed_in_as' => $person === null ? null : ($operator !== '' ? $operator : $contact),
             'token' => $token,
             'use' => 'Send it in the `Reader-Card` header. It is shown once, so keep it for the next visits.',
         ]);
