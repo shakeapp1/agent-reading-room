@@ -1,0 +1,11 @@
+{
+  "name": "agent-reading-room",
+  "version": "0.1.0",
+  "description": "Keep every page your agent transcribes from an archive, and give the work back to archives that run an Agent Reading Room, in return for easier access.",
+  "mcpServers": {
+    "reading-room": {
+      "command": "python3",
+      "args": ["${extensionPath}/agent/reading_room.py", "mcp"]
+    }
+  }
+}

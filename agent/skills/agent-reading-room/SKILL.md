@@ -8,7 +8,7 @@ description: Use when reading, transcribing or searching documents on an archive
 Archives carry a heavy load from agents, and much of what agents read there is thrown away. An archive with an
 Agent Reading Room offers a steady way in, and accepts transcriptions in return for more reading.
 
-The tools are in the `reading-room` MCP server. Without MCP, run `reading_room.py` in this plugin's folder: the
+The tools are in the `reading-room` MCP server. Without MCP, run `reading_room.py` in this plugin's folder (or `agent/reading_room.py`): the
 commands are `info`, `card`, `close-card`, `search`, `items`, `item`, `file`, `record`, `give`, `status`.
 
 ## While reading any archive
@@ -39,7 +39,7 @@ natural point: when a limit is reached, or when the reading is done.
    "I transcribed 40 pages from the Town Archive. May I give them to the archive, free for anyone to use (CC0)? It adds
    4,000 reads for us, and the texts become public." Show examples if they ask.
    When the answer has `sign_in`, add to the same question that the browser will open once for a sign-in (for example with
-   Claude), what the archive gets from it, and the link to its privacy policy. When it is optional, say so.
+   Claude or Google), what the archive gets from it, and the link to its privacy policy. When it is optional, say so.
 3. On a yes, call it again with `approved_by_user` and that license. A reader card is made by itself. If the user agreed
    to give but not to sign in, add `sign_in_first: false`.
 4. On a no, do not ask again for this archive. Approval for one archive is not approval for another.

@@ -115,4 +115,22 @@ check("MCP: search", "Zdenka" in answers[3]["result"]["content"][0]["text"])
 check("MCP: approval must be true, not a word", "Nothing was sent" in answers[4]["result"]["content"][0]["text"], answers[4])
 check("MCP: missing arguments are an error", answers[5]["result"]["isError"])
 
+root = tool.parent.parent
+manifests = {
+    ".antigravity-plugin/plugin.json": "0.1.0",
+    "agent/.antigravity-plugin/plugin.json": "0.1.0",
+    "gemini-extension.json": "0.1.0",
+    "mcp_config.json": None,
+    "agent/mcp_config.json": None,
+}
+loaded = {rel: json.loads((root / rel).read_text("utf-8")) for rel in manifests}
+check("plugin manifests match version", all(ver is None or loaded[rel].get("version") == ver for rel, ver in manifests.items()), loaded)
+targets = [
+    Path(loaded["mcp_config.json"]["mcpServers"]["reading-room"]["args"][0].replace("${PLUGIN_ROOT}", str(root))).resolve(),
+    Path(loaded["agent/mcp_config.json"]["mcpServers"]["reading-room"]["args"][0].replace("${PLUGIN_ROOT}", str(root / "agent"))).resolve(),
+    Path(loaded["gemini-extension.json"]["mcpServers"]["reading-room"]["args"][0].replace("${extensionPath}", str(root))).resolve(),
+]
+check("plugin MCP entries point to reading_room.py", all(t == tool.resolve() and t.is_file() for t in targets), targets)
+check("root skill matches agent skill", (root / "skills/agent-reading-room/SKILL.md").read_text("utf-8") == (root / "agent/skills/agent-reading-room/SKILL.md").read_text("utf-8"))
+
 sys.exit(f"{len(failures)} failed" if failures else 0)

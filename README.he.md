@@ -56,6 +56,26 @@
 
 </div>
 
+ב־Google Antigravity:
+
+<div dir="ltr">
+
+```
+agy plugin install https://github.com/shakeapp1/agent-reading-room
+```
+
+</div>
+
+ב־Gemini CLI:
+
+<div dir="ltr">
+
+```
+gemini extensions install https://github.com/shakeapp1/agent-reading-room
+```
+
+</div>
+
 בכל סוכן אחר שתומך ב־MCP, מוסיפים שרת שמריץ [קובץ אחד](agent/reading_room.py). חוץ מ־Python 3.9 אין מה להתקין:
 
 <div dir="ltr">
