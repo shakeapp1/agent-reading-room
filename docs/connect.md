@@ -109,12 +109,12 @@ For [Sign in with Claude](https://platform.claude.com/docs/en/manage-claude/oaut
 
 1. In a [Claude Console](https://platform.claude.com/) organization where you are an admin, open **OAuth apps** and create
    an app that offers **Sign in with Claude for individuals**. You accept Anthropic's terms for it there.
-2. Choose a confidential client, and register the return address `http://127.0.0.1:*/callback`.
-3. Create a client secret, and put it with the client ID in the room's settings.
+2. Choose a confidential client, or a public client if you prefer to keep no secret, and register the return address `http://127.0.0.1:*/callback`.
+3. Put the client ID in the room's settings, and for a confidential client also create a secret and put it there.
 4. Try it. Until Anthropic has reviewed the app, only up to 10 test users that you add can sign in.
 5. Prove your domain and send the app for review, and then anyone with a Claude account can sign in.
 
-Your privacy policy must cover the name and email address. When a person asks, **Close and delete personal details** on
+Your privacy policy must cover the name and email address. There is a [starting text](privacy-text.md) for this. When a person asks, **Close and delete personal details** on
 the cards screen removes them. People can also do this themselves through their agent.
 
 **A confirmed email address** (`confirmEmail`). Every person must open a link that the room sends, or sign in. Fewer
